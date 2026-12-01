@@ -2837,6 +2837,18 @@ impl AppShell {
         }
     }
 
+    /// A saved connection's menu (Connect, Edit, Remove…), the same one its
+    /// row in the rail opens; the welcome page's cards open it too.
+    pub(crate) fn open_connection_menu(
+        &mut self,
+        id: &str,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_rail_menu(RailTarget::Connection(id.to_owned()), position, window, cx);
+    }
+
     /// Mongster's right-click menus in the rail: a collection's, an index's,
     /// the functions folder's and a function's.
     fn open_rail_menu(
