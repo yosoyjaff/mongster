@@ -227,17 +227,29 @@ pub(crate) fn rename_collection(
     })
 }
 
-/// The collections of a database.
+/// The collections of a database, by name as Robo 3T lists them: the
+/// server returns them in no set order.
 pub(crate) fn collections(client: &Client, database: &str) -> Result<Vec<String>, String> {
     let runtime = runtime()?;
     runtime.block_on(async {
-        let names = client
+        let mut names = client
             .database(database)
             .list_collection_names()
             .await
             .map_err(|error| error.to_string())?;
+        sort_names(&mut names);
         Ok(names)
     })
+}
+
+/// Alphabetical, whatever the case (`Orders` beside `orders_archive`), and
+/// steady: names that differ only in case keep one order.
+fn sort_names(names: &mut [String]) {
+    names.sort_by(|a, b| {
+        a.to_lowercase()
+            .cmp(&b.to_lowercase())
+            .then_with(|| a.cmp(b))
+    });
 }
 
 /// One page of a collection's documents, and how many match in all.
@@ -1332,6 +1344,32 @@ pub(crate) fn users(client: &Client, database: &str) -> Result<Vec<(String, Stri
 #[cfg(test)]
 mod describe_tests {
     use super::*;
+
+    #[test]
+    fn collections_sort_by_name_whatever_the_case() {
+        let mut names: Vec<String> = [
+            "dock_door",
+            "Dispatch",
+            "damaged",
+            "daily",
+            "dispatch",
+            "Audit",
+        ]
+        .map(String::from)
+        .to_vec();
+        sort_names(&mut names);
+        assert_eq!(
+            names,
+            [
+                "Audit",
+                "daily",
+                "damaged",
+                "Dispatch",
+                "dispatch",
+                "dock_door"
+            ]
+        );
+    }
 
     #[test]
     fn imports_read_what_export_writes() {
