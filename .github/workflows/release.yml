@@ -33,7 +33,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Resolve version
         id: version
@@ -87,7 +87,7 @@ jobs:
           cargo about generate --locked -c packaging/licenses/about.toml \
             packaging/licenses/about.hbs -o THIRD_PARTY_LICENSES.txt
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: third-party-licenses
           path: THIRD_PARTY_LICENSES.txt
@@ -118,7 +118,7 @@ jobs:
           - target: aarch64-pc-windows-msvc
             os: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -146,7 +146,7 @@ jobs:
       - name: Upload the unsigned executable
         id: unsigned
         if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: unsigned-${{ matrix.target }}
           path: target/${{ matrix.target }}/release/${{ env.BINARY }}.exe
@@ -183,7 +183,7 @@ jobs:
           Copy-Item -Force $exe "target/${{ matrix.target }}/release/$env:BINARY.exe"
 
       # Every archive carries the dependencies' licences.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: third-party-licenses
 
@@ -227,7 +227,7 @@ jobs:
       - name: Upload the unsigned installer
         id: unsigned-msi
         if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: unsigned-msi-${{ matrix.target }}
           path: dist/*.msi
@@ -264,7 +264,7 @@ jobs:
             [IO.File]::WriteAllText("$PWD/dist/$($msi.Name).sha256", "$hash`n")
           }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ matrix.target }}
           path: dist/*
@@ -279,11 +279,11 @@ jobs:
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Only the packaged archives and installers: not the licences (already
       # inside each) nor Windows' unsigned executable.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           pattern: dist-*
