@@ -41,6 +41,7 @@ crates/mongster/src/
                      notice at the bottom right, row in Settings → About
   assets.rs          icon registry (name → include_bytes!)
 vendor/gpui-pre*     patched GPUI via [patch.crates-io]; changes listed in NOTICE
+vendor/mongodb       the MongoDB driver 3.10, patched to accept MongoDB 4.0+ (NOTICE)
 packaging/, .github/workflows/release.yml   installers; tag vX.Y.Z releases
 docs/mongster/plan.md   decisions and current state; keep it updated
 ```

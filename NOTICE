@@ -44,3 +44,11 @@ the Replit Svelte grammar and Prettier under their MIT licenses. Package version
 crates/mongster/assets/native-editor.LICENSE.txt. The bundles
 (native-editor.js, native-format.js) are prebuilt and checked in. Prettier
 dependency notices are included alongside the package licenses.
+
+vendor/mongodb contains the MongoDB Rust driver (mongodb crate) 3.10.0,
+copyright MongoDB, Inc., licensed under Apache-2.0 (license included).
+Mongster lowers its minimum supported server from MongoDB 4.4 (wire version 9)
+to MongoDB 4.0 (wire version 7) in src/sdam/description/server.rs, as driver
+3.2 accepted, so older servers can be connected to.
+Source: https://github.com/mongodb/mongo-rust-driver/tree/v3.10.0
+License text: vendor/mongodb/LICENSE

@@ -12,6 +12,7 @@ its own theme (colors, typography, panels, borders, spacing, iconography).
 | Query section and table views | **Classic**, not Compass. The query area over the results is the shell line, and the results are Tree/Table/JSON views. |
 | Everything else | Compass's information architecture (connections rail, workspace tabs, Documents/Aggregations/Schema/Indexes/Validation). |
 | Connections rail | As in **Robo 3T**: it lists only the connections opened in this session (connecting, connected or failed). Saved connections are on the welcome page; the rail's **+** and its empty state lead there. Disconnect takes one off the rail; Remove Connection deletes the saved one. |
+| Server versions | MongoDB 4.0 and newer. The driver (`vendor/mongodb`, 3.10) is patched: its minimum is lowered from 4.4 (wire 9) to 4.0 (wire 7), and SCRAM gets back the extra no-op round trip servers before 4.4 need. Tested against 4.0.28 and 7.0.32 (`MONGSTER_TEST_URI`). |
 | Look and feel | The app's own theme tokens (`theme.rs`, `settings/`), panels, borders, spacing and type. Compass's colors are not copied. |
 | Table grid | The grid (`app/collection_view.rs`) virtualizes rows and uses the active theme. |
 | Query and views setting | Settings → Collections chooses the query input (Classic's shell line or Compass's filter), the results views (Classic's Tree/Table/JSON or Compass's List/JSON/Table) and the collection pages (Classic: Aggregations, Schema and Validation from the collection's right-click menu; Compass: tabs over it). All default to Classic. |

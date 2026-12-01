@@ -24,6 +24,8 @@ gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
 gpui-pre-linux = { path = "vendor/gpui-pre-linux" }
 gpui-pre-macos = { path = "vendor/gpui-pre-macos" }
 gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
+# The MongoDB driver, patched to accept MongoDB 4.0 and 4.2 servers (NOTICE).
+mongodb = { path = "vendor/mongodb" }
 
 [profile.native-dev]
 inherits = "dev"

@@ -778,8 +778,9 @@ mod tests {
         let Ok(uri) = std::env::var("MONGSTER_TEST_URI") else {
             return;
         };
-        let Ok((client, _)) = super::super::mongo::connect(&uri, None) else {
-            panic!("cannot connect to {uri}");
+        let (client, _) = match super::super::mongo::connect(&uri, None) {
+            Ok(connected) => connected,
+            Err(error) => panic!("cannot connect to {uri}: {}", error.detail),
         };
         let db = "mongster_script_test".to_owned();
         let run = |script: &str| super::run(client.clone(), db.clone(), script, Arc::default());
@@ -1200,8 +1201,9 @@ mod tests {
         let Ok(uri) = std::env::var("MONGSTER_TEST_URI") else {
             return;
         };
-        let Ok((client, _)) = super::super::mongo::connect(&uri, None) else {
-            panic!("cannot connect to {uri}");
+        let (client, _) = match super::super::mongo::connect(&uri, None) {
+            Ok(connected) => connected,
+            Err(error) => panic!("cannot connect to {uri}: {}", error.detail),
         };
         let db = "mongster_script_ops".to_owned();
         let run = |script: &str| {
@@ -1222,6 +1224,14 @@ mod tests {
             error.unwrap_or_else(|| panic!("{script} gave no error"))
         };
         ok("db.runCommand({ dropDatabase: 1 })");
+        // The server's version: some operations are newer than the oldest
+        // server Mongster connects to (MongoDB 4.0).
+        let version = ok("print(db.runCommand({ buildInfo: 1 }).version)");
+        let mut parts = version
+            .trim()
+            .split('.')
+            .map(|part| part.parse::<u32>().unwrap_or(0));
+        let server = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
         // Writes and their answers.
         assert_eq!(
             ok(
@@ -1239,12 +1249,14 @@ mod tests {
             ok("print(db.t.updateMany({}, { $inc: { n: 10 } }).modifiedCount)"),
             "4\n"
         );
-        assert_eq!(
-            ok(
-                "print(db.t.updateOne({ _id: 1 }, [{ $set: { p: { $add: ['$n', 1] } } }]).modifiedCount)"
-            ),
-            "1\n"
-        );
+        // An update with a pipeline needs MongoDB 4.2; an older server's
+        // refusal comes back as the script's error.
+        let pipeline_update = "print(db.t.updateOne({ _id: 1 }, [{ $set: { p: { $add: ['$n', 1] } } }]).modifiedCount)";
+        if server >= (4, 2) {
+            assert_eq!(ok(pipeline_update), "1\n");
+        } else {
+            assert!(fails(pipeline_update).contains("wrong type"));
+        }
         assert_eq!(
             ok("print(db.t.replaceOne({ _id: 2 }, { n: 0 }).matchedCount)"),
             "1\n"
