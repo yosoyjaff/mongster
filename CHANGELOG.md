@@ -15,12 +15,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The connections rail can be made wider or narrower by dragging its right
   edge, between 180 and 480 px; the width is kept between launches.
 - A tab's tooltip shows its full name, and for a collection where it lives:
-  `shop.orders — Local development`.
+  `shop.orders — Local development`. A collection's row in the rail shows
+  its full name too, which a long one cuts.
+- Typing in the rail's tree jumps to a collection, as in Robo 3T: a letter
+  goes to the next collection on screen starting with it (the same letter
+  again goes to the one after), letters typed quickly narrow it down, the
+  arrows move between collections, Enter opens the one marked and Escape
+  lets it go.
 
 ### Changed
 
 - The rail's tree is more compact: each level is indented 12 px instead of
   16, so collections stay closer to the left edge.
+- A click on a collection in the rail selects it and a double click opens
+  it, as in Robo 3T. Open in New Tab, in its right-click menu, opens another
+  tab of it.
 
 ### Fixed
 

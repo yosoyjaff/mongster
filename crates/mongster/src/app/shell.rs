@@ -31,8 +31,10 @@ use super::vault;
 use super::vault_view::{SecurityPanel, UnlockDialog, UnlockEvent};
 use super::welcome::welcome;
 use crate::popover::{Anchor, Menu, MenuAction, MenuEvent, MenuItem, menu_popover};
-use gpui::{DragMoveEvent, MouseDownEvent, Pixels, Point};
+use gpui::{DragMoveEvent, FocusHandle, KeyDownEvent, MouseDownEvent, Pixels, Point, ScrollHandle};
 use mongodb::bson::{Bson, Document};
+use std::cell::RefCell;
+use std::time::{Duration, Instant};
 
 const RAIL_WIDTH: f32 = 240.;
 /// How narrow and how wide the connections rail can be dragged.
@@ -293,6 +295,19 @@ pub(crate) struct AppShell {
     rail_collapsed: bool,
     /// The connections rail's width, dragged from its right edge.
     rail_width: f32,
+    /// The rail's tree takes the keyboard once clicked: typing jumps to a
+    /// collection, as in Robo 3T.
+    rail_focus: FocusHandle,
+    rail_scroll: ScrollHandle,
+    /// The collections the last paint of the rail showed, in order, each
+    /// with its row's index in the list.
+    rail_visible: RefCell<Vec<(CollectionKey, usize)>>,
+    /// The collection the keyboard is on; Enter opens it.
+    rail_cursor: Option<CollectionKey>,
+    /// Scroll the list to the cursor on the next paint.
+    rail_reveal: bool,
+    /// What was typed for the jump, and when its last letter came.
+    type_ahead: (String, Option<Instant>),
     /// The section of Settings on screen, while Settings is open.
     settings_section: Option<Section>,
     /// The documents view of each open collection tab, by its pane's id and
@@ -373,9 +388,6 @@ pub(crate) struct AppShell {
     hidden_connecting: HashSet<String>,
     /// Why the last query picked in My Queries did not run.
     my_queries_note: Option<String>,
-    /// The collection tab the last single click on a row made, so the
-    /// double click it starts does not make a second one.
-    opened_by_click: Option<WorkspaceTab>,
     /// My Queries' search, database, collection and order.
     queries_filters: super::my_queries::Filters,
     _queries_search_events: Subscription,
@@ -481,6 +493,12 @@ impl AppShell {
             settings_section: None,
             rail_collapsed: false,
             rail_width,
+            rail_focus: cx.focus_handle(),
+            rail_scroll: ScrollHandle::new(),
+            rail_visible: RefCell::new(Vec::new()),
+            rail_cursor: None,
+            rail_reveal: false,
+            type_ahead: (String::new(), None),
             search,
             _search_events: search_events,
             open_collections: HashSet::new(),
@@ -521,7 +539,6 @@ impl AppShell {
             attempts: 0,
             hidden_connecting: HashSet::new(),
             my_queries_note: None,
-            opened_by_click: None,
             queries_filters: super::my_queries::Filters {
                 search: queries_search,
                 database: None,
@@ -741,23 +758,17 @@ impl AppShell {
         cx.notify();
     }
 
-    /// A click on a collection's row opens its tab (or goes to the one
-    /// open); a double click opens a tab of its own, whatever tabs of the
-    /// collection are open. When the first click just made the tab, that
-    /// one is the new tab.
+    /// As in Robo 3T, a click on a collection's row selects it (the
+    /// keyboard's place in the tree) and a double click opens its tab, or
+    /// goes to the one open. Open in New Tab, in its menu, opens another.
     fn click_collection(&mut self, tab: &WorkspaceTab, clicks: usize, cx: &mut Context<Self>) {
-        if clicks >= 2 {
-            if self.opened_by_click.take().as_ref() == Some(tab) {
-                return;
-            }
-            if let WorkspaceTab::Collection(profile, database, collection, _) = tab.clone() {
-                self.open_collection_copy(profile, database, collection, cx);
-            }
-            return;
+        if let WorkspaceTab::Collection(profile, database, collection, _) = tab {
+            self.rail_cursor = Some((profile.clone(), database.clone(), collection.clone()));
         }
-        let new = !self.panes[self.focused].tabs.contains(tab);
-        self.opened_by_click = new.then(|| tab.clone());
-        self.open_tab(tab.clone(), cx);
+        if clicks >= 2 {
+            self.open_tab(tab.clone(), cx);
+        }
+        cx.notify();
     }
 
     /// Opens one more tab of a collection in the focused pane, with its
@@ -1526,6 +1537,7 @@ impl AppShell {
             .to_lowercase();
         let selected = self.panes[self.focused].active_tab().cloned();
         let mut rows: Vec<AnyElement> = Vec::new();
+        self.rail_visible.borrow_mut().clear();
         // As in Robo 3T, the rail holds only the connections opened in this
         // session (connecting, connected or failed); the saved ones wait on
         // the welcome page. Favourites are pinned at the top; the rest keep
@@ -1540,6 +1552,16 @@ impl AppShell {
         profiles.sort_by_key(|profile| !profile.favorite);
         for profile in profiles {
             self.push_connection_rows(&profile, &query, selected.as_ref(), &mut rows, cx);
+        }
+        if std::mem::take(&mut self.rail_reveal)
+            && let Some(row) = self
+                .rail_visible
+                .borrow()
+                .iter()
+                .find(|(key, _)| Some(key) == self.rail_cursor.as_ref())
+                .map(|(_, row)| *row)
+        {
+            self.rail_scroll.scroll_to_item(row);
         }
         if rows.is_empty() {
             rows.push(
@@ -1692,6 +1714,15 @@ impl AppShell {
             .child(
                 div()
                     .id("mongster-connections-list")
+                    .track_focus(&self.rail_focus)
+                    .key_context("MongsterRail")
+                    .on_key_down(cx.listener(Self::rail_key_down))
+                    // A click in the tree gives it the keyboard.
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| window.focus(&this.rail_focus, cx)),
+                    )
+                    .track_scroll(&self.rail_scroll)
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -2076,6 +2107,10 @@ impl AppShell {
         let indexes = cx.global::<AppSettings>().sidebar.indexes;
         let open = indexes && self.open_collections.contains(&key);
         let (toggle_key, menu_key) = (key.clone(), key.clone());
+        let on_cursor = self.rail_cursor.as_ref() == Some(&key);
+        self.rail_visible
+            .borrow_mut()
+            .push((key.clone(), rows.len()));
         rows.push(
             tree_row_with_caret(
                 format!("mongster-collection-{id}-{database}-{collection}"),
@@ -2119,6 +2154,14 @@ impl AppShell {
                 .text_color(tree_ink(is_selected)),
             )
             .child(row_label(collection.clone(), 0.76, is_selected))
+            // A long name is cut in the rail; the tooltip shows it whole.
+            .tooltip(label_tooltip(collection.clone()))
+            // The keyboard's place in the tree, while the tree has it.
+            .when(on_cursor, |row| {
+                row.bg(content(0.1))
+                    .border_1()
+                    .border_color(picked_accent().opacity(0.6))
+            })
             .into_any_element(),
         );
         if !open {
@@ -2896,6 +2939,96 @@ impl AppShell {
                 Level::Error,
                 format!("Cannot open a new window: {error}"),
             ),
+        }
+    }
+
+    /// Keys in the rail's tree, as Robo 3T's: a letter moves to the next
+    /// collection on screen whose name starts with it, letters typed in
+    /// quick succession narrow that down, the arrows move between
+    /// collections, Enter opens the one the keyboard is on and Escape lets
+    /// it go.
+    fn rail_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let keystroke = &event.keystroke;
+        let modifiers = keystroke.modifiers;
+        if modifiers.control || modifiers.alt || modifiers.platform {
+            return;
+        }
+        let visible: Vec<CollectionKey> = self
+            .rail_visible
+            .borrow()
+            .iter()
+            .map(|(key, _)| key.clone())
+            .collect();
+        let at = self
+            .rail_cursor
+            .as_ref()
+            .and_then(|cursor| visible.iter().position(|key| key == cursor));
+        let target = match keystroke.key.as_str() {
+            "down" => match at {
+                Some(at) => visible.get(at + 1).or(visible.get(at)),
+                None => visible.first(),
+            }
+            .cloned(),
+            "up" => match at {
+                Some(at) => visible.get(at.saturating_sub(1)),
+                None => visible.last(),
+            }
+            .cloned(),
+            "enter" => {
+                if let Some((profile, database, collection)) = self.rail_cursor.clone() {
+                    let tab = WorkspaceTab::Collection(profile, database, collection, 0);
+                    self.open_tab(tab, cx);
+                    cx.stop_propagation();
+                }
+                return;
+            }
+            "escape" => {
+                self.rail_cursor = None;
+                self.type_ahead = (String::new(), None);
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
+            _ => {
+                let Some(typed) = keystroke
+                    .key_char
+                    .as_deref()
+                    .filter(|text| text.chars().count() == 1)
+                    .filter(|text| !text.chars().all(char::is_control))
+                    .map(str::to_lowercase)
+                else {
+                    return;
+                };
+                let now = Instant::now();
+                let (buffer, last) = &mut self.type_ahead;
+                if last.is_none_or(|last| now.duration_since(last) > Duration::from_millis(1000)) {
+                    buffer.clear();
+                }
+                buffer.push_str(&typed);
+                *last = Some(now);
+                let first = buffer.chars().next().unwrap_or_default();
+                // One letter, or the same letter again and again, steps to
+                // the next match; more letters narrow down from where the
+                // keyboard is.
+                let (prefix, from) = if buffer.chars().all(|c| c == first) {
+                    (first.to_string(), at.map_or(0, |at| at + 1))
+                } else {
+                    (buffer.clone(), at.unwrap_or(0))
+                };
+                let starts = |key: &CollectionKey| key.2.to_lowercase().starts_with(&prefix);
+                visible
+                    .iter()
+                    .skip(from)
+                    .chain(visible.iter().take(from))
+                    .find(|key| starts(key))
+                    .cloned()
+            }
+        };
+        cx.stop_propagation();
+        if let Some(target) = target {
+            self.rail_cursor = Some(target);
+            self.rail_reveal = true;
+            cx.notify();
         }
     }
 
