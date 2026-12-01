@@ -10,7 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A database's collections are listed by name, as in Robo 3T, whatever
-  their case; they came in the order the server returned them.
+  their case (sorted by Mongster, not the server); they came in the order
+  the server returned them.
+- Typing in the rail goes to the closest collection when none starts with
+  all the letters typed: `usr` reaches `user` instead of staying put.
 
 ## [0.1.2] - 2026-12-01
 

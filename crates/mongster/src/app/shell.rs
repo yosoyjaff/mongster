@@ -2962,7 +2962,8 @@ impl AppShell {
 
     /// Keys in the rail's tree, as Robo 3T's: a letter moves to the next
     /// collection on screen whose name starts with it, letters typed in
-    /// quick succession narrow that down, the arrows move between
+    /// quick succession narrow that down (or reach the closest name when
+    /// none starts with all of them), the arrows move between
     /// collections, Enter opens the one the keyboard is on and Escape lets
     /// it go.
     fn rail_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -3033,12 +3034,24 @@ impl AppShell {
                 } else {
                     (buffer.clone(), at.unwrap_or(0))
                 };
-                let starts = |key: &CollectionKey| key.2.to_lowercase().starts_with(&prefix);
-                visible
-                    .iter()
-                    .skip(from)
-                    .chain(visible.iter().take(from))
-                    .find(|key| starts(key))
+                // From the keyboard's place on, wrapping round: the first
+                // name starting with what was typed, else the closest one,
+                // the name sharing the longest start with it.
+                let ordered = || visible.iter().skip(from).chain(visible.iter().take(from));
+                ordered()
+                    .find(|key| key.2.to_lowercase().starts_with(&prefix))
+                    .or_else(|| {
+                        let shared = |key: &CollectionKey| {
+                            key.2
+                                .to_lowercase()
+                                .chars()
+                                .zip(prefix.chars())
+                                .take_while(|(a, b)| a == b)
+                                .count()
+                        };
+                        let best = ordered().map(shared).max().filter(|&n| n > 0)?;
+                        ordered().find(|key| shared(key) == best)
+                    })
                     .cloned()
             }
         };
