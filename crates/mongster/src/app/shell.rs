@@ -570,8 +570,24 @@ impl AppShell {
     fn open_dialog(&mut self, profile: Option<ConnectionProfile>, cx: &mut Context<Self>) {
         let dialog = match profile {
             Some(profile) => {
-                let profile = profile.clone();
-                cx.new(|cx| ConnectionDialog::edit(&profile, cx))
+                let dialog = cx.new(|cx| ConnectionDialog::edit(&profile, cx));
+                // Its saved password, read off the window's thread like a
+                // connect does; a locked vault leaves the field empty.
+                if profile.auth.save_password && profile.auth.needs_password() {
+                    let id = profile.id.clone();
+                    let task = cx
+                        .background_executor()
+                        .spawn(async move { secrets::load(&id) });
+                    let weak = dialog.downgrade();
+                    cx.spawn(async move |_, cx| {
+                        if let Ok(Some(password)) = task.await {
+                            let _ = weak
+                                .update(cx, |dialog, cx| dialog.show_saved_password(password, cx));
+                        }
+                    })
+                    .detach();
+                }
+                dialog
             }
             None => cx.new(ConnectionDialog::new),
         };

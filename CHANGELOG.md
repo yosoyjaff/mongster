@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Password fields (the connection dialog, the password asked on connect and
   the master password) have an eye button that shows or hides what is typed.
   Copy and cut stay off in them either way.
+- Edit Connection fills in the connection's saved password, as Robo 3T
+  does, so the eye button can show it. It is read from the system's keychain
+  (or the master password's vault, when unlocked); with the vault locked the
+  field stays empty and the saved password is kept.
 - The connections rail can be made wider or narrower by dragging its right
   edge, between 180 and 480 px; the width is kept between launches.
 - A tab's tooltip shows its full name, and for a collection where it lives:
