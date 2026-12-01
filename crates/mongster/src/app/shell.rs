@@ -35,12 +35,22 @@ use gpui::{DragMoveEvent, MouseDownEvent, Pixels, Point};
 use mongodb::bson::{Bson, Document};
 
 const RAIL_WIDTH: f32 = 240.;
+/// How narrow and how wide the connections rail can be dragged.
+const RAIL_MIN_WIDTH: f32 = 180.;
+const RAIL_MAX_WIDTH: f32 = 480.;
+/// Where the connections rail's width is kept between launches.
+const RAIL_WIDTH_KEY: &str = "mongster.rail.width";
 const PANE_HEADER_HEIGHT: f32 = 44.;
 const TOP_BAR_HEIGHT: f32 = TITLE_BAR_HEIGHT;
 /// A title tab's width.
 const TAB_WIDTH: f32 = 180.;
 /// How far each level of the rail's tree steps in.
-const INDENT: f32 = 16.;
+/// The step between tree levels: a level's caret sits under its parent's
+/// icon, so a collection stays close to the rail's left edge.
+const INDENT: f32 = 12.;
+/// A tree row's caret column and the gap after it.
+const CARET: f32 = 14.;
+const CARET_GAP: f32 = 6.;
 
 /// What a workspace tab shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -117,6 +127,16 @@ impl Render for DraggedTab {
 /// The divider after pane `0`, being dragged; the pointer is its preview.
 #[derive(Clone)]
 struct DraggedDivider(usize);
+
+/// The connections rail's right edge, being dragged to resize it.
+#[derive(Clone)]
+struct DraggedRailEdge;
+
+impl Render for DraggedRailEdge {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        gpui::Empty
+    }
+}
 
 impl Render for DraggedDivider {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -271,6 +291,8 @@ pub(crate) struct AppShell {
     collections: HashMap<(String, String), Vec<String>>,
     /// Whether the connections rail is folded away.
     rail_collapsed: bool,
+    /// The connections rail's width, dragged from its right edge.
+    rail_width: f32,
     /// The section of Settings on screen, while Settings is open.
     settings_section: Option<Section>,
     /// The documents view of each open collection tab, by its pane's id and
@@ -404,6 +426,14 @@ impl AppShell {
             settings.apply_dates();
             cx.set_global(settings);
         }
+        let rail_width = store
+            .lock()
+            .ok()
+            .and_then(|store| store.setting(RAIL_WIDTH_KEY).ok().flatten())
+            .and_then(|width| width.parse::<f32>().ok())
+            .map_or(RAIL_WIDTH, |width| {
+                width.clamp(RAIL_MIN_WIDTH, RAIL_MAX_WIDTH)
+            });
         let live = cx.global::<LiveState>();
         let mut clients = HashMap::new();
         let mut servers = HashMap::new();
@@ -450,6 +480,7 @@ impl AppShell {
             views: HashMap::new(),
             settings_section: None,
             rail_collapsed: false,
+            rail_width,
             search,
             _search_events: search_events,
             open_collections: HashSet::new(),
@@ -1286,6 +1317,21 @@ impl AppShell {
         }
     }
 
+    /// What a tab's tooltip shows: its title in full, and for a collection
+    /// where it lives (`shop.orders — Local development`).
+    fn tab_tooltip(&self, tab: &WorkspaceTab) -> String {
+        match tab {
+            WorkspaceTab::Collection(profile, database, ..) => {
+                let title = self.tab_title(tab);
+                match self.profiles.iter().find(|p| &p.id == profile) {
+                    Some(p) => format!("{database}.{title} — {}", p.label()),
+                    None => format!("{database}.{title}"),
+                }
+            }
+            _ => self.tab_title(tab),
+        }
+    }
+
     /// The tab's glyph.
     fn tab_icon(&self, tab: &WorkspaceTab) -> &'static str {
         match tab {
@@ -1318,6 +1364,7 @@ impl AppShell {
             .map(|(index, tab)| {
                 let selected = index == active;
                 let title = self.tab_title(&tab);
+                let tooltip = self.tab_tooltip(&tab);
                 let glyph = self.tab_icon(&tab);
                 // The title tab: the icon and the title, with the close
                 // button over its end.
@@ -1334,6 +1381,7 @@ impl AppShell {
                     .role(Role::Tab)
                     .aria_label(title.clone())
                     .aria_selected(selected)
+                    .tooltip(label_tooltip(tooltip))
                     .cursor_pointer()
                     .w(px(TAB_WIDTH))
                     .h(px(TOP_BAR_HEIGHT))
@@ -1524,7 +1572,8 @@ impl AppShell {
             );
         }
         div()
-            .w(px(RAIL_WIDTH))
+            .relative()
+            .w(px(self.rail_width))
             .flex_shrink_0()
             .h_full()
             .flex()
@@ -1532,6 +1581,19 @@ impl AppShell {
             .bg(shell_fill())
             .border_r_1()
             .border_color(content(0.07))
+            .child(
+                // The right edge's grip: drags to make the rail wider or
+                // narrower.
+                div()
+                    .id("mongster-rail-edge")
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right(px(-4.))
+                    .w(px(7.))
+                    .cursor_col_resize()
+                    .on_drag(DraggedRailEdge, |edge, _, _, cx| cx.new(|_| edge.clone())),
+            )
             .child(
                 // The rail's header: its buttons, flush right; the space
                 // before them moves the window and maximizes it on a double
@@ -4663,12 +4725,12 @@ fn tree_row_with_caret(
         .pr(px(6.))
         .flex()
         .items_center()
-        .gap(px(8.))
+        .gap(px(CARET_GAP))
         .when(selected, |row| row.bg(picked_accent().opacity(0.14)))
         .when(!selected, |row| row.hover(|s| s.bg(content(0.05))))
         .child(
             div()
-                .size(px(14.))
+                .size(px(CARET))
                 .flex_shrink_0()
                 .flex()
                 .items_center()
@@ -4726,7 +4788,7 @@ fn note_row(depth: usize, text: &'static str) -> AnyElement {
     div()
         .h(px(26.))
         .flex_shrink_0()
-        .pl(px(6. + INDENT * depth as f32 + 22.))
+        .pl(px(6. + INDENT * depth as f32 + CARET + CARET_GAP))
         .flex()
         .items_center()
         .text_size(px(12.))
@@ -4970,6 +5032,19 @@ impl Render for AppShell {
             // Any click or key counts as use for the idle lock.
             .capture_any_mouse_down(|_, _, _| vault::touch())
             .capture_key_down(|_, _, _| vault::touch())
+            .on_drag_move(
+                cx.listener(|this, event: &DragMoveEvent<DraggedRailEdge>, _, cx| {
+                    let width = (event.event.position.x - event.bounds.left()).as_f32();
+                    this.rail_width = width.clamp(RAIL_MIN_WIDTH, RAIL_MAX_WIDTH);
+                    cx.notify();
+                }),
+            )
+            .on_drop(cx.listener(|this, _: &DraggedRailEdge, _, _| {
+                if let Ok(store) = this.store.lock() {
+                    let _ =
+                        store.save_setting(RAIL_WIDTH_KEY, &this.rail_width.round().to_string());
+                }
+            }))
             .when(!self.rail_collapsed, |root| root.child(rail))
             .child(workspace)
             .children(unlock);

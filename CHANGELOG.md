@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Password fields (the connection dialog, the password asked on connect and
+  the master password) have an eye button that shows or hides what is typed.
+  Copy and cut stay off in them either way.
+- The connections rail can be made wider or narrower by dragging its right
+  edge, between 180 and 480 px; the width is kept between launches.
+- A tab's tooltip shows its full name, and for a collection where it lives:
+  `shop.orders — Local development`.
+
+### Changed
+
+- The rail's tree is more compact: each level is indented 12 px instead of
+  16, so collections stay closer to the left edge.
+
 ### Fixed
 
 - Mongster connects to MongoDB 4.0 and 4.2 servers again. The driver refused
