@@ -29,8 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The rail's tree is more compact: each level is indented 12 px instead of
-  16, so collections stay closer to the left edge.
+- The rail's tree is more compact: each level is indented 8 px instead of
+  16, with a narrower caret column, so collections sit about 30 px closer to
+  the left edge.
 - A click on a collection in the rail selects it and a double click opens
   it, as in Robo 3T. Open in New Tab, in its right-click menu, opens another
   tab of it.

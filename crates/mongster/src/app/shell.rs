@@ -47,12 +47,13 @@ const TOP_BAR_HEIGHT: f32 = TITLE_BAR_HEIGHT;
 /// A title tab's width.
 const TAB_WIDTH: f32 = 180.;
 /// How far each level of the rail's tree steps in.
-/// The step between tree levels: a level's caret sits under its parent's
-/// icon, so a collection stays close to the rail's left edge.
-const INDENT: f32 = 12.;
-/// A tree row's caret column and the gap after it.
-const CARET: f32 = 14.;
-const CARET_GAP: f32 = 6.;
+/// The step between tree levels: small, so a collection stays close to
+/// the rail's left edge while each level still sits right of its parent.
+const INDENT: f32 = 8.;
+/// A tree row's caret column and the gap after it (and between the row's
+/// other parts).
+const CARET: f32 = 12.;
+const CARET_GAP: f32 = 5.;
 
 /// What a workspace tab shows.
 #[derive(Clone, Debug, PartialEq)]
