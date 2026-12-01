@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-01
+
 ### Fixed
 
 - Saved connections can be edited and removed from the welcome page: a
@@ -231,5 +233,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Saved connections that no longer parse are kept aside instead of being
   overwritten on the next save; one broken profile no longer hides the rest.
 
-[Unreleased]: https://github.com/yosoyjaff/mongster/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/yosoyjaff/mongster/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/yosoyjaff/mongster/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/yosoyjaff/mongster/releases/tag/v0.1.0
