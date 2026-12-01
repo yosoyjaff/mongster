@@ -131,8 +131,10 @@ and what exists; [CHANGELOG.md](CHANGELOG.md) what changed.
    [sponsorships](https://github.com/sponsors/yosoyjaff) cover it**.
 2. **AI-made micro-apps:** small tools over your data, built by a local AI
    agent and run inside Mongster.
-3. **Saved aggregation pipelines**, kept per collection and reusable.
-4. **SSH tunnels**, for servers reachable only through a bastion host.
+3. **Workflows:** chain steps over your data (queries, transforms, writes
+   and exports) into a flow you can save and run again.
+4. **Saved aggregation pipelines**, kept per collection and reusable.
+5. **SSH tunnels**, for servers reachable only through a bastion host.
 
 Have an idea? [Open a feature request](https://github.com/yosoyjaff/mongster/issues/new?template=feature_request.yml).
 

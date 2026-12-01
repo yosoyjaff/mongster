@@ -64,7 +64,9 @@ platform.
 ## Next
 
 1. Micro-apps made by AI, in place of Flows.
-2. Saved aggregation pipelines.
+2. Workflows: saved flows of steps over the data (queries, transforms,
+   writes, exports) that run again on demand.
+3. Saved aggregation pipelines.
 
 SSH tunnels are left out for now.
 
