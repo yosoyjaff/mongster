@@ -1,0 +1,98 @@
+[package]
+name = "mongster"
+description = "Mongster, a native MongoDB GUI built on GPUI."
+version.workspace = true
+edition = "2024"
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+# The MongoDB driver. Async only, so it runs on its own Tokio runtime.
+mongodb = "3.9"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+gpui = { package = "gpui-pre", version = "=0.3.9", default-features = false }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.9", default-features = false, features = ["font-kit", "runtime_shaders", "x11", "wayland"] }
+unicode-segmentation = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+async-channel = "2"
+# Saved passwords live in the OS secret store (Keychain, Credential Manager,
+# Secret Service), never in mongster.db. Pure Rust on every platform.
+keyring-core = "1.0.1"
+zeroize = "1.9.1"
+base64 = "0.22"
+rquickjs = "0.14.0"
+argon2 = "0.5.3"
+chacha20poly1305 = "0.10.1"
+# Updates: one GET of the newest release's latest.json, then its archive,
+# checked against the manifest's size and SHA-256 (src/update/). Blocking
+# client on the background executor, so no second runtime.
+anyhow = "1"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+sha2 = "0.10"
+semver = "1"
+
+[build-dependencies]
+embed-resource = "3"
+
+[dev-dependencies]
+tempfile = "3"
+gpui = { package = "gpui-pre", version = "=0.3.9", default-features = false, features = ["test-support"] }
+
+# The vendored renderer's backdrop-blur marker for frosted popovers.
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1.0.2", features = ["keychain"] }
+gpui_apple = { package = "gpui-pre-apple", version = "=0.3.9" }
+# libmalloc keeps freed large spans dirty, so startup and image churn stayed
+# resident. mimalloc 3 retains churn the same way; the v2 feature pins 2.x.
+mimalloc = { version = "0.1", default-features = false, features = ["v2"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui_apple = { package = "gpui-pre-apple", version = "=0.3.9", features = ["test-support", "runtime_shaders"] }
+
+
+# Paths are relative to this crate; `target/release` is cargo-deb's and
+# cargo-generate-rpm's name for the build being packaged.
+[package.metadata.deb]
+name = "mongster"
+section = "database"
+priority = "optional"
+# Shared libraries come from the binary (dpkg-shlibdeps).
+depends = "$auto"
+license-file = ["../../LICENSE", "0"]
+extended-description = "A native MongoDB GUI with a shell-style query line and Tree, Table and JSON views, built in Rust on GPUI."
+assets = [
+    ["target/release/mongster", "usr/bin/", "755"],
+    ["../../packaging/linux/app.mongster.desktop", "usr/share/applications/", "644"],
+    ["assets/app-icon/32x32.png", "usr/share/icons/hicolor/32x32/apps/app.mongster.png", "644"],
+    ["assets/app-icon/64x64.png", "usr/share/icons/hicolor/64x64/apps/app.mongster.png", "644"],
+    ["assets/app-icon/128x128.png", "usr/share/icons/hicolor/128x128/apps/app.mongster.png", "644"],
+    ["assets/app-icon/256x256.png", "usr/share/icons/hicolor/256x256/apps/app.mongster.png", "644"],
+    ["assets/app-icon/512x512.png", "usr/share/icons/hicolor/512x512/apps/app.mongster.png", "644"],
+    ["../../NOTICE", "usr/share/doc/mongster/", "644"],
+    ["../../THIRD_PARTY_LICENSES.txt", "usr/share/doc/mongster/", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "mongster"
+assets = [
+    { source = "target/release/mongster", dest = "/usr/bin/mongster", mode = "755" },
+    { source = "../../packaging/linux/app.mongster.desktop", dest = "/usr/share/applications/app.mongster.desktop", mode = "644" },
+    { source = "assets/app-icon/32x32.png", dest = "/usr/share/icons/hicolor/32x32/apps/app.mongster.png", mode = "644" },
+    { source = "assets/app-icon/64x64.png", dest = "/usr/share/icons/hicolor/64x64/apps/app.mongster.png", mode = "644" },
+    { source = "assets/app-icon/128x128.png", dest = "/usr/share/icons/hicolor/128x128/apps/app.mongster.png", mode = "644" },
+    { source = "assets/app-icon/256x256.png", dest = "/usr/share/icons/hicolor/256x256/apps/app.mongster.png", mode = "644" },
+    { source = "assets/app-icon/512x512.png", dest = "/usr/share/icons/hicolor/512x512/apps/app.mongster.png", mode = "644" },
+    { source = "../../LICENSE", dest = "/usr/share/licenses/mongster/LICENSE", mode = "644", doc = true },
+    { source = "../../NOTICE", dest = "/usr/share/licenses/mongster/NOTICE", mode = "644", doc = true },
+    { source = "../../THIRD_PARTY_LICENSES.txt", dest = "/usr/share/licenses/mongster/THIRD_PARTY_LICENSES.txt", mode = "644", doc = true },
+]
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store = "1.1.0"
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+zbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust"] }

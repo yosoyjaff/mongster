@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Windows installer, built by packaging/package.sh with WiX v5:
+
+    wix extension add -g WixToolset.UI.wixext/5.0.2
+    wix build packaging/windows/mongster.wxs -arch x64 -d Version=0.1.0 \
+      -d BinDir=target/x86_64-pc-windows-msvc/release \
+      -ext WixToolset.UI.wixext -o mongster.msi
+
+  UpgradeCode is Mongster's identity to Windows Installer: it never changes, so a
+  newer .msi replaces the installed one instead of installing beside it.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="Mongster" Manufacturer="Mongster" Version="$(var.Version)"
+           UpgradeCode="5A49E90A-E817-42B9-92DC-AEA71C94F9A6" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Mongster is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="MongsterIcon" SourceFile="crates\mongster\assets\app-icon\app.mongster.ico" />
+    <Property Id="ARPPRODUCTICON" Value="MongsterIcon" />
+
+    <!-- Welcome, install folder, progress, and a Finish page. The licence
+         page is skipped: MIT asks nothing of the user. -->
+    <UI>
+      <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog"
+               Value="InstallDirDlg" Order="2" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog"
+               Value="WelcomeDlg" Order="2" />
+    </UI>
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="Mongster" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Feature Id="Main">
+      <Component Directory="INSTALLFOLDER">
+        <File Id="MongsterExe" Source="$(var.BinDir)\mongster.exe" KeyPath="yes">
+          <!-- Plain shortcuts, not advertised ones: those depend on the
+               Windows Installer feature state and some shells skip them. -->
+          <Shortcut Id="MongsterStartMenu" Directory="ProgramMenuFolder" Name="Mongster"
+                    WorkingDirectory="INSTALLFOLDER" Icon="MongsterIcon" />
+          <Shortcut Id="MongsterDesktop" Directory="DesktopFolder" Name="Mongster"
+                    WorkingDirectory="INSTALLFOLDER" Icon="MongsterIcon" />
+        </File>
+      </Component>
+      <Component Directory="INSTALLFOLDER">
+        <File Id="License" Source="LICENSE" Name="LICENSE.txt" KeyPath="yes" />
+      </Component>
+      <Component Directory="INSTALLFOLDER">
+        <File Id="Notice" Source="NOTICE" Name="NOTICE.txt" KeyPath="yes" />
+      </Component>
+      <Component Directory="INSTALLFOLDER">
+        <File Id="ThirdPartyLicenses" Source="THIRD_PARTY_LICENSES.txt" KeyPath="yes" />
+      </Component>
+    </Feature>
+  </Package>
+</Wix>

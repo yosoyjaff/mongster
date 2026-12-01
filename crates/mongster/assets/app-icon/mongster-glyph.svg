@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 2 116 116">
+  <!-- One-colour silhouette for the tray: eye and smile cut out. -->
+  <defs>
+    <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="120" height="120">
+      <rect width="120" height="120" fill="#fff"/>
+      <circle cx="60" cy="56" r="17" fill="#000"/>
+      <path d="M44 77q16 14 32 0" fill="none" stroke="#000" stroke-width="5" stroke-linecap="round"/>
+    </mask>
+  </defs>
+  <g mask="url(#cut)" fill="#ffffff">
+    <path d="M60 26v-9" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="60" cy="14" r="6.5"/>
+    <path d="M60 26c26 0 40 18 40 40 0 20-6 30-14 30-6 0-8-5-13-5s-8 5-13 5-8-5-13-5-8 5-13 5c-8 0-14-10-14-30 0-22 14-40 40-40z"/>
+  </g>
+  <circle cx="63" cy="58" r="8" fill="#ffffff"/>
+</svg>

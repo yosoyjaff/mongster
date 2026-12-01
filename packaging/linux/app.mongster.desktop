@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Mongster
+GenericName=MongoDB Client
+Comment=A native MongoDB GUI
+Exec=mongster
+TryExec=mongster
+Icon=app.mongster
+Terminal=false
+Categories=Development;Database;
+Keywords=mongodb;mongo;database;nosql;query;
+StartupWMClass=app.mongster

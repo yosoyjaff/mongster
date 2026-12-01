@@ -1,0 +1,11 @@
+target/
+.env
+.env.*
+*.key
+*.pem
+.DS_Store
+
+# Packaging output (packaging/package.sh)
+staging/
+dist/
+THIRD_PARTY_LICENSES.txt

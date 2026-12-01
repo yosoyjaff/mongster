@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <!-- Mongster's app icon: a black glossy plate and the one-eyed blob in
+       white metal, its eye and smile cut through to the plate. -->
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a2c2f"/>
+      <stop offset="1" stop-color="#050506"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".22"/>
+      <stop offset=".4" stop-color="#fff" stop-opacity=".04"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".1"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".55" stop-color="#e4e7ea"/>
+      <stop offset="1" stop-color="#a9afb6"/>
+    </linearGradient>
+    <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="120" height="120">
+      <rect width="120" height="120" fill="#fff"/>
+      <circle cx="60" cy="56" r="17" fill="#000"/>
+      <path d="M44 77q16 14 32 0" fill="none" stroke="#000" stroke-width="5" stroke-linecap="round"/>
+    </mask>
+  </defs>
+  <path d="M50 0h20c28 0 32 1 40 9s10 22 10 41v20c0 19-2 33-10 41s-22 9-40 9H50C22 120 18 119 10 111S0 89 0 70V50C0 31 2 17 10 9S22 0 50 0z" fill="url(#plate)"/>
+  <path d="M50 1h20c27.5 0 31.3 1 39.3 8.7S119 31 119 50v20c0 19-2 32.6-9.7 40.3S97.5 119 70 119H50C22.5 119 18.7 118 10.7 110.3S1 89 1 70V50C1 31 3 17.4 10.7 9.7S22.5 1 50 1z" fill="none" stroke="url(#rim)" stroke-width="2"/>
+  <g transform="translate(14 12) scale(.77)">
+    <g mask="url(#cut)">
+      <path d="M60 26v-9" stroke="#f2f4f6" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="60" cy="14" r="6.5" fill="#ffffff"/>
+      <path d="M60 26c26 0 40 18 40 40 0 20-6 30-14 30-6 0-8-5-13-5s-8 5-13 5-8-5-13-5-8 5-13 5c-8 0-14-10-14-30 0-22 14-40 40-40z" fill="url(#metal)"/>
+    </g>
+    <circle cx="63" cy="58" r="8" fill="#ffffff"/>
+  </g>
+</svg>

@@ -1,0 +1,65 @@
+name: Bug report
+description: Something in Mongster doesn't work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this! Please search the
+        [existing issues](https://github.com/yosoyjaff/mongster/issues) first.
+        For security problems, see SECURITY.md instead of opening an issue.
+        Never paste a connection string with its password, or real documents.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A clear description of the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Connect to …
+        2. Open the collection …
+        3. Run the query … and see …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Mongster version
+      description: Settings → About.
+      placeholder: "0.16.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Windows
+        - Linux (X11)
+        - Linux (Wayland)
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: MongoDB server
+      description: Version and kind (standalone, replica set, Atlas, sharded…).
+      placeholder: "7.0, replica set"
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, logs or anything else
+      description: Drag images here. If Mongster crashed, run it from a terminal and paste the output.
