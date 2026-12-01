@@ -4,7 +4,7 @@ resolver = "2"
 members = ["crates/mongster"]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 license = "MIT"
 # The updater reads `<repository>/releases/latest/download/latest.json`.
