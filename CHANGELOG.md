@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Mongster connects to MongoDB 4.0 and 4.2 servers again. The driver refused
+  anything older than 4.4 ("reports wire version 7, but this version of the
+  MongoDB Rust driver requires at least 9"), and its password login skipped
+  the extra step those servers need. Operations a server is too old for,
+  such as an update with a pipeline on 4.0, report the server's own error.
+
 ## [0.1.1] - 2026-12-01
 
 ### Fixed
