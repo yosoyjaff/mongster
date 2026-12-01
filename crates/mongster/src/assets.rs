@@ -60,6 +60,7 @@ impl AssetSource for Assets {
    "loader"=>include_bytes!("../assets/hugeicons/loader.svg"),
    "refresh-cw"=>include_bytes!("../assets/hugeicons/refresh-cw.svg"),
    "eye"=>include_bytes!("../assets/hugeicons/eye.svg"),
+   "eye-off"=>include_bytes!("../assets/hugeicons/eye-off.svg"),
    "x"=>include_bytes!("../assets/hugeicons/x.svg"),
    "terminal"=>include_bytes!("../assets/hugeicons/terminal.svg"),
    "clock"=>include_bytes!("../assets/hugeicons/clock.svg"),

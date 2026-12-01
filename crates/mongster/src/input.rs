@@ -240,6 +240,8 @@ pub struct Input {
     single_line: bool,
     read_only: bool,
     secret: bool,
+    /// A password field shows its text while its eye button is on.
+    revealed: bool,
     max_chars: Option<usize>,
     centered: bool,
     placeholder: SharedString,
@@ -290,6 +292,7 @@ impl Input {
             single_line: false,
             read_only: false,
             secret: false,
+            revealed: false,
             max_chars: None,
             centered: false,
             placeholder: "".into(),
@@ -320,7 +323,7 @@ impl Input {
     fn display_text(&self) -> SharedString {
         if self.content.is_empty() {
             self.placeholder.clone()
-        } else if self.secret {
+        } else if self.masked() {
             // Keep byte offsets aligned with the native selection handler.
             "*".repeat(self.content.len()).into()
         } else {
@@ -565,6 +568,47 @@ impl Input {
     /// read to the platform (input methods, accessibility) masked.
     pub(crate) fn set_secret(&mut self, secret: bool) {
         self.secret = secret;
+        self.revealed = false;
+    }
+    /// Whether the text is drawn and read to the platform as asterisks: a
+    /// password field, unless its eye button shows it. Copy and cut stay off
+    /// either way.
+    fn masked(&self) -> bool {
+        self.secret && !self.revealed
+    }
+    /// A password field's eye button: shows or hides the text, without
+    /// moving the caret or taking the focus from the field.
+    fn reveal_button(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let revealed = self.revealed;
+        div()
+            .id("mongster-input-reveal")
+            .role(Role::Button)
+            .aria_label(if revealed {
+                "Hide password"
+            } else {
+                "Show password"
+            })
+            .flex_shrink_0()
+            .size(px(22.))
+            .rounded_md()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .hover(|s| s.bg(crate::theme::content(0.08)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.revealed = !this.revealed;
+                    cx.notify();
+                }),
+            )
+            .child(
+                crate::theme::icon(if revealed { "eye-off" } else { "eye" }, 14.)
+                    .text_color(crate::theme::content(0.55)),
+            )
+            .into_any_element()
     }
     pub(crate) fn set_read_only(&mut self, value: bool) {
         self.read_only = value;
@@ -1302,7 +1346,7 @@ impl EntityInputHandler for Input {
     ) -> Option<String> {
         let r = self.range8(r);
         *actual = Some(self.range16(r.clone()));
-        Some(if self.secret {
+        Some(if self.masked() {
             "*".repeat(self.content[r].encode_utf16().count())
         } else {
             self.content[r].into()
@@ -1748,7 +1792,7 @@ impl Render for Input {
                 Role::MultilineTextInput
             })
             .aria_label(self.label.clone())
-            .aria_value(if self.secret {
+            .aria_value(if self.masked() {
                 "*".repeat(self.content.chars().count()).into()
             } else {
                 self.content.clone()
@@ -1822,6 +1866,19 @@ impl Render for Input {
             .on_mouse_move(cx.listener(Self::mouse_move))
             .child(if self.code.is_some() {
                 code::CodeElement { input: cx.entity() }.into_any_element()
+            } else if self.secret {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(InputElement { input: cx.entity() }),
+                    )
+                    .child(self.reveal_button(cx))
+                    .into_any_element()
             } else {
                 InputElement { input: cx.entity() }.into_any_element()
             })

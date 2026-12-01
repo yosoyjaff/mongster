@@ -31,16 +31,29 @@ use super::vault;
 use super::vault_view::{SecurityPanel, UnlockDialog, UnlockEvent};
 use super::welcome::welcome;
 use crate::popover::{Anchor, Menu, MenuAction, MenuEvent, MenuItem, menu_popover};
-use gpui::{DragMoveEvent, MouseDownEvent, Pixels, Point};
+use gpui::{DragMoveEvent, FocusHandle, KeyDownEvent, MouseDownEvent, Pixels, Point, ScrollHandle};
 use mongodb::bson::{Bson, Document};
+use std::cell::RefCell;
+use std::time::{Duration, Instant};
 
 const RAIL_WIDTH: f32 = 240.;
+/// How narrow and how wide the connections rail can be dragged.
+const RAIL_MIN_WIDTH: f32 = 180.;
+const RAIL_MAX_WIDTH: f32 = 480.;
+/// Where the connections rail's width is kept between launches.
+const RAIL_WIDTH_KEY: &str = "mongster.rail.width";
 const PANE_HEADER_HEIGHT: f32 = 44.;
 const TOP_BAR_HEIGHT: f32 = TITLE_BAR_HEIGHT;
 /// A title tab's width.
 const TAB_WIDTH: f32 = 180.;
 /// How far each level of the rail's tree steps in.
-const INDENT: f32 = 16.;
+/// The step between tree levels: small, so a collection stays close to
+/// the rail's left edge while each level still sits right of its parent.
+const INDENT: f32 = 8.;
+/// A tree row's caret column and the gap after it (and between the row's
+/// other parts).
+const CARET: f32 = 12.;
+const CARET_GAP: f32 = 5.;
 
 /// What a workspace tab shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -118,6 +131,16 @@ impl Render for DraggedTab {
 #[derive(Clone)]
 struct DraggedDivider(usize);
 
+/// The connections rail's right edge, being dragged to resize it.
+#[derive(Clone)]
+struct DraggedRailEdge;
+
+impl Render for DraggedRailEdge {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        gpui::Empty
+    }
+}
+
 impl Render for DraggedDivider {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         gpui::Empty
@@ -134,8 +157,6 @@ enum RailTarget {
     RunSaved(super::collection_view::SavedQuery),
     /// One of My Queries' selects.
     QueriesSelect(super::my_queries::Select),
-    /// The ways to open a connection, from its Connect button's arrow.
-    ConnectOptions(String),
     /// A database of a server.
     Database(String, String),
     Collection(String, String, String),
@@ -271,6 +292,21 @@ pub(crate) struct AppShell {
     collections: HashMap<(String, String), Vec<String>>,
     /// Whether the connections rail is folded away.
     rail_collapsed: bool,
+    /// The connections rail's width, dragged from its right edge.
+    rail_width: f32,
+    /// The rail's tree takes the keyboard once clicked: typing jumps to a
+    /// collection, as in Robo 3T.
+    rail_focus: FocusHandle,
+    rail_scroll: ScrollHandle,
+    /// The collections the last paint of the rail showed, in order, each
+    /// with its row's index in the list.
+    rail_visible: RefCell<Vec<(CollectionKey, usize)>>,
+    /// The collection the keyboard is on; Enter opens it.
+    rail_cursor: Option<CollectionKey>,
+    /// Scroll the list to the cursor on the next paint.
+    rail_reveal: bool,
+    /// What was typed for the jump, and when its last letter came.
+    type_ahead: (String, Option<Instant>),
     /// The section of Settings on screen, while Settings is open.
     settings_section: Option<Section>,
     /// The documents view of each open collection tab, by its pane's id and
@@ -351,9 +387,6 @@ pub(crate) struct AppShell {
     hidden_connecting: HashSet<String>,
     /// Why the last query picked in My Queries did not run.
     my_queries_note: Option<String>,
-    /// The collection tab the last single click on a row made, so the
-    /// double click it starts does not make a second one.
-    opened_by_click: Option<WorkspaceTab>,
     /// My Queries' search, database, collection and order.
     queries_filters: super::my_queries::Filters,
     _queries_search_events: Subscription,
@@ -404,6 +437,14 @@ impl AppShell {
             settings.apply_dates();
             cx.set_global(settings);
         }
+        let rail_width = store
+            .lock()
+            .ok()
+            .and_then(|store| store.setting(RAIL_WIDTH_KEY).ok().flatten())
+            .and_then(|width| width.parse::<f32>().ok())
+            .map_or(RAIL_WIDTH, |width| {
+                width.clamp(RAIL_MIN_WIDTH, RAIL_MAX_WIDTH)
+            });
         let live = cx.global::<LiveState>();
         let mut clients = HashMap::new();
         let mut servers = HashMap::new();
@@ -450,6 +491,13 @@ impl AppShell {
             views: HashMap::new(),
             settings_section: None,
             rail_collapsed: false,
+            rail_width,
+            rail_focus: cx.focus_handle(),
+            rail_scroll: ScrollHandle::new(),
+            rail_visible: RefCell::new(Vec::new()),
+            rail_cursor: None,
+            rail_reveal: false,
+            type_ahead: (String::new(), None),
             search,
             _search_events: search_events,
             open_collections: HashSet::new(),
@@ -490,7 +538,6 @@ impl AppShell {
             attempts: 0,
             hidden_connecting: HashSet::new(),
             my_queries_note: None,
-            opened_by_click: None,
             queries_filters: super::my_queries::Filters {
                 search: queries_search,
                 database: None,
@@ -524,8 +571,24 @@ impl AppShell {
     fn open_dialog(&mut self, profile: Option<ConnectionProfile>, cx: &mut Context<Self>) {
         let dialog = match profile {
             Some(profile) => {
-                let profile = profile.clone();
-                cx.new(|cx| ConnectionDialog::edit(&profile, cx))
+                let dialog = cx.new(|cx| ConnectionDialog::edit(&profile, cx));
+                // Its saved password, read off the window's thread like a
+                // connect does; a locked vault leaves the field empty.
+                if profile.auth.save_password && profile.auth.needs_password() {
+                    let id = profile.id.clone();
+                    let task = cx
+                        .background_executor()
+                        .spawn(async move { secrets::load(&id) });
+                    let weak = dialog.downgrade();
+                    cx.spawn(async move |_, cx| {
+                        if let Ok(Some(password)) = task.await {
+                            let _ = weak
+                                .update(cx, |dialog, cx| dialog.show_saved_password(password, cx));
+                        }
+                    })
+                    .detach();
+                }
+                dialog
             }
             None => cx.new(ConnectionDialog::new),
         };
@@ -710,23 +773,17 @@ impl AppShell {
         cx.notify();
     }
 
-    /// A click on a collection's row opens its tab (or goes to the one
-    /// open); a double click opens a tab of its own, whatever tabs of the
-    /// collection are open. When the first click just made the tab, that
-    /// one is the new tab.
+    /// As in Robo 3T, a click on a collection's row selects it (the
+    /// keyboard's place in the tree) and a double click opens its tab, or
+    /// goes to the one open. Open in New Tab, in its menu, opens another.
     fn click_collection(&mut self, tab: &WorkspaceTab, clicks: usize, cx: &mut Context<Self>) {
-        if clicks >= 2 {
-            if self.opened_by_click.take().as_ref() == Some(tab) {
-                return;
-            }
-            if let WorkspaceTab::Collection(profile, database, collection, _) = tab.clone() {
-                self.open_collection_copy(profile, database, collection, cx);
-            }
-            return;
+        if let WorkspaceTab::Collection(profile, database, collection, _) = tab {
+            self.rail_cursor = Some((profile.clone(), database.clone(), collection.clone()));
         }
-        let new = !self.panes[self.focused].tabs.contains(tab);
-        self.opened_by_click = new.then(|| tab.clone());
-        self.open_tab(tab.clone(), cx);
+        if clicks >= 2 {
+            self.open_tab(tab.clone(), cx);
+        }
+        cx.notify();
     }
 
     /// Opens one more tab of a collection in the focused pane, with its
@@ -1286,6 +1343,21 @@ impl AppShell {
         }
     }
 
+    /// What a tab's tooltip shows: its title in full, and for a collection
+    /// where it lives (`shop.orders — Local development`).
+    fn tab_tooltip(&self, tab: &WorkspaceTab) -> String {
+        match tab {
+            WorkspaceTab::Collection(profile, database, ..) => {
+                let title = self.tab_title(tab);
+                match self.profiles.iter().find(|p| &p.id == profile) {
+                    Some(p) => format!("{database}.{title} — {}", p.label()),
+                    None => format!("{database}.{title}"),
+                }
+            }
+            _ => self.tab_title(tab),
+        }
+    }
+
     /// The tab's glyph.
     fn tab_icon(&self, tab: &WorkspaceTab) -> &'static str {
         match tab {
@@ -1318,6 +1390,7 @@ impl AppShell {
             .map(|(index, tab)| {
                 let selected = index == active;
                 let title = self.tab_title(&tab);
+                let tooltip = self.tab_tooltip(&tab);
                 let glyph = self.tab_icon(&tab);
                 // The title tab: the icon and the title, with the close
                 // button over its end.
@@ -1334,6 +1407,7 @@ impl AppShell {
                     .role(Role::Tab)
                     .aria_label(title.clone())
                     .aria_selected(selected)
+                    .tooltip(label_tooltip(tooltip))
                     .cursor_pointer()
                     .w(px(TAB_WIDTH))
                     .h(px(TOP_BAR_HEIGHT))
@@ -1478,6 +1552,7 @@ impl AppShell {
             .to_lowercase();
         let selected = self.panes[self.focused].active_tab().cloned();
         let mut rows: Vec<AnyElement> = Vec::new();
+        self.rail_visible.borrow_mut().clear();
         // As in Robo 3T, the rail holds only the connections opened in this
         // session (connecting, connected or failed); the saved ones wait on
         // the welcome page. Favourites are pinned at the top; the rest keep
@@ -1492,6 +1567,16 @@ impl AppShell {
         profiles.sort_by_key(|profile| !profile.favorite);
         for profile in profiles {
             self.push_connection_rows(&profile, &query, selected.as_ref(), &mut rows, cx);
+        }
+        if std::mem::take(&mut self.rail_reveal)
+            && let Some(row) = self
+                .rail_visible
+                .borrow()
+                .iter()
+                .find(|(key, _)| Some(key) == self.rail_cursor.as_ref())
+                .map(|(_, row)| *row)
+        {
+            self.rail_scroll.scroll_to_item(row);
         }
         if rows.is_empty() {
             rows.push(
@@ -1524,7 +1609,8 @@ impl AppShell {
             );
         }
         div()
-            .w(px(RAIL_WIDTH))
+            .relative()
+            .w(px(self.rail_width))
             .flex_shrink_0()
             .h_full()
             .flex()
@@ -1532,6 +1618,19 @@ impl AppShell {
             .bg(shell_fill())
             .border_r_1()
             .border_color(content(0.07))
+            .child(
+                // The right edge's grip: drags to make the rail wider or
+                // narrower.
+                div()
+                    .id("mongster-rail-edge")
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right(px(-4.))
+                    .w(px(7.))
+                    .cursor_col_resize()
+                    .on_drag(DraggedRailEdge, |edge, _, _, cx| cx.new(|_| edge.clone())),
+            )
             .child(
                 // The rail's header: its buttons, flush right; the space
                 // before them moves the window and maximizes it on a double
@@ -1630,6 +1729,15 @@ impl AppShell {
             .child(
                 div()
                     .id("mongster-connections-list")
+                    .track_focus(&self.rail_focus)
+                    .key_context("MongsterRail")
+                    .on_key_down(cx.listener(Self::rail_key_down))
+                    // A click in the tree gives it the keyboard.
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| window.focus(&this.rail_focus, cx)),
+                    )
+                    .track_scroll(&self.rail_scroll)
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -1682,6 +1790,7 @@ impl AppShell {
         }
         let expanded = self.open_connections.contains(&id) || !query.is_empty();
         let state = self.servers.get(&id).cloned();
+        let not_open = state.is_none() || matches!(state, Some(ServerState::Failed(_)));
         let connected = matches!(state, Some(ServerState::Ready(_)));
         let is_selected = matches!(selected, Some(WorkspaceTab::Connection(tab)) if *tab == id);
 
@@ -1770,44 +1879,46 @@ impl AppShell {
                     }),
                 ))
             })
-            .when(
-                state.is_none() || matches!(state, Some(ServerState::Failed(_))),
-                |row| row.child(self.connect_button(&id, cx)),
-            )
-            .child({
-                // The connection's menu, the same as a right click.
-                let menu_open = matches!(
-                    &self.rail_menu,
-                    Some((_, _, RailTarget::Connection(open))) if *open == id
-                );
-                div()
-                    .id(format!("mongster-connection-menu-{id}"))
-                    .cursor_pointer()
-                    .size(px(20.))
-                    .flex_shrink_0()
-                    .rounded(px(4.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .when(!menu_open, |d| {
-                        d.opacity(0.)
-                            .group_hover("mongster-tree-row", |s| s.opacity(1.))
-                    })
-                    .when(menu_open, |d| d.bg(content(0.12)))
-                    .hover(|s| s.bg(content(0.12)))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.open_rail_menu(
-                                RailTarget::Connection(edit_id.clone()),
-                                event.position,
-                                window,
-                                cx,
-                            );
-                        }),
-                    )
-                    .child(icon("more-horizontal", 14.).text_color(tree_ink(false)))
+            // One control at the row's end: the Connect badge while the
+            // server is not open (its arrow opens the connection's menu),
+            // else the … button with that same menu.
+            .when(not_open, |row| row.child(self.connect_button(&id, cx)))
+            .when(!not_open, |row| {
+                row.child({
+                    // The connection's menu, the same as a right click.
+                    let menu_open = matches!(
+                        &self.rail_menu,
+                        Some((_, _, RailTarget::Connection(open))) if *open == id
+                    );
+                    div()
+                        .id(format!("mongster-connection-menu-{id}"))
+                        .cursor_pointer()
+                        .size(px(20.))
+                        .flex_shrink_0()
+                        .rounded(px(4.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(!menu_open, |d| {
+                            d.opacity(0.)
+                                .group_hover("mongster-tree-row", |s| s.opacity(1.))
+                        })
+                        .when(menu_open, |d| d.bg(content(0.12)))
+                        .hover(|s| s.bg(content(0.12)))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.open_rail_menu(
+                                    RailTarget::Connection(edit_id.clone()),
+                                    event.position,
+                                    window,
+                                    cx,
+                                );
+                            }),
+                        )
+                        .child(icon("more-horizontal", 14.).text_color(tree_ink(false)))
+                })
             })
             .into_any_element(),
         );
@@ -2014,6 +2125,10 @@ impl AppShell {
         let indexes = cx.global::<AppSettings>().sidebar.indexes;
         let open = indexes && self.open_collections.contains(&key);
         let (toggle_key, menu_key) = (key.clone(), key.clone());
+        let on_cursor = self.rail_cursor.as_ref() == Some(&key);
+        self.rail_visible
+            .borrow_mut()
+            .push((key.clone(), rows.len()));
         rows.push(
             tree_row_with_caret(
                 format!("mongster-collection-{id}-{database}-{collection}"),
@@ -2057,6 +2172,14 @@ impl AppShell {
                 .text_color(tree_ink(is_selected)),
             )
             .child(row_label(collection.clone(), 0.76, is_selected))
+            // A long name is cut in the rail; the tooltip shows it whole.
+            .tooltip(label_tooltip(collection.clone()))
+            // The keyboard's place in the tree, while the tree has it.
+            .when(on_cursor, |row| {
+                row.bg(content(0.1))
+                    .border_1()
+                    .border_color(picked_accent().opacity(0.6))
+            })
             .into_any_element(),
         );
         if !open {
@@ -2654,12 +2777,12 @@ impl AppShell {
     }
 
     /// Compass's split button on a connection that is not open: Connect,
-    /// and an arrow for the ways to connect. Shown while the row is hovered
-    /// or its menu is open.
+    /// and an arrow for the connection's menu (Connect in New Window, Edit,
+    /// Remove…). Shown while the row is hovered or its menu is open.
     fn connect_button(&self, id: &str, cx: &mut Context<Self>) -> AnyElement {
         let menu_open = matches!(
             &self.rail_menu,
-            Some((_, _, RailTarget::ConnectOptions(open))) if open == id
+            Some((_, _, RailTarget::Connection(open))) if open == id
         );
         let (connect_id, menu_id) = (id.to_owned(), id.to_owned());
         div()
@@ -2714,7 +2837,7 @@ impl AppShell {
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                             cx.stop_propagation();
                             this.open_rail_menu(
-                                RailTarget::ConnectOptions(menu_id.clone()),
+                                RailTarget::Connection(menu_id.clone()),
                                 event.position,
                                 window,
                                 cx,
@@ -2837,6 +2960,96 @@ impl AppShell {
         }
     }
 
+    /// Keys in the rail's tree, as Robo 3T's: a letter moves to the next
+    /// collection on screen whose name starts with it, letters typed in
+    /// quick succession narrow that down, the arrows move between
+    /// collections, Enter opens the one the keyboard is on and Escape lets
+    /// it go.
+    fn rail_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let keystroke = &event.keystroke;
+        let modifiers = keystroke.modifiers;
+        if modifiers.control || modifiers.alt || modifiers.platform {
+            return;
+        }
+        let visible: Vec<CollectionKey> = self
+            .rail_visible
+            .borrow()
+            .iter()
+            .map(|(key, _)| key.clone())
+            .collect();
+        let at = self
+            .rail_cursor
+            .as_ref()
+            .and_then(|cursor| visible.iter().position(|key| key == cursor));
+        let target = match keystroke.key.as_str() {
+            "down" => match at {
+                Some(at) => visible.get(at + 1).or(visible.get(at)),
+                None => visible.first(),
+            }
+            .cloned(),
+            "up" => match at {
+                Some(at) => visible.get(at.saturating_sub(1)),
+                None => visible.last(),
+            }
+            .cloned(),
+            "enter" => {
+                if let Some((profile, database, collection)) = self.rail_cursor.clone() {
+                    let tab = WorkspaceTab::Collection(profile, database, collection, 0);
+                    self.open_tab(tab, cx);
+                    cx.stop_propagation();
+                }
+                return;
+            }
+            "escape" => {
+                self.rail_cursor = None;
+                self.type_ahead = (String::new(), None);
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
+            _ => {
+                let Some(typed) = keystroke
+                    .key_char
+                    .as_deref()
+                    .filter(|text| text.chars().count() == 1)
+                    .filter(|text| !text.chars().all(char::is_control))
+                    .map(str::to_lowercase)
+                else {
+                    return;
+                };
+                let now = Instant::now();
+                let (buffer, last) = &mut self.type_ahead;
+                if last.is_none_or(|last| now.duration_since(last) > Duration::from_millis(1000)) {
+                    buffer.clear();
+                }
+                buffer.push_str(&typed);
+                *last = Some(now);
+                let first = buffer.chars().next().unwrap_or_default();
+                // One letter, or the same letter again and again, steps to
+                // the next match; more letters narrow down from where the
+                // keyboard is.
+                let (prefix, from) = if buffer.chars().all(|c| c == first) {
+                    (first.to_string(), at.map_or(0, |at| at + 1))
+                } else {
+                    (buffer.clone(), at.unwrap_or(0))
+                };
+                let starts = |key: &CollectionKey| key.2.to_lowercase().starts_with(&prefix);
+                visible
+                    .iter()
+                    .skip(from)
+                    .chain(visible.iter().take(from))
+                    .find(|key| starts(key))
+                    .cloned()
+            }
+        };
+        cx.stop_propagation();
+        if let Some(target) = target {
+            self.rail_cursor = Some(target);
+            self.rail_reveal = true;
+            cx.notify();
+        }
+    }
+
     /// A saved connection's menu (Connect, Edit, Remove…), the same one its
     /// row in the rail opens; the welcome page's cards open it too.
     pub(crate) fn open_connection_menu(
@@ -2931,21 +3144,24 @@ impl AppShell {
                     .into()
             }))
             .collect(),
-            RailTarget::ConnectOptions(_) => vec![
-                MenuAction::new("connect", "Connect").icon("plug").into(),
-                MenuAction::new("connect-new-window", "In New Window")
-                    .icon("external-link")
-                    .into(),
-            ],
             RailTarget::Connection(id) => {
                 let state = self.servers.get(id);
                 let connected = matches!(state, Some(ServerState::Ready(_)));
                 let connecting = matches!(state, Some(ServerState::Connecting));
-                vec![
+                let mut items: Vec<MenuItem> = vec![
                     MenuAction::new("connect", if connected { "Reconnect" } else { "Connect" })
                         .icon("refresh-cw")
                         .disabled(connecting)
                         .into(),
+                ];
+                if !connected && !connecting {
+                    items.push(
+                        MenuAction::new("connect-new-window", "Connect in New Window")
+                            .icon("external-link")
+                            .into(),
+                    );
+                }
+                items.extend([
                     // A failed connection leaves the rail the same way.
                     MenuAction::new("disconnect", "Disconnect")
                         .icon("logout-01")
@@ -2964,7 +3180,8 @@ impl AppShell {
                         .icon("trash")
                         .danger()
                         .into(),
-                ]
+                ]);
+                items
             }
             RailTarget::Database(_, database) => {
                 // The server's own databases are not for dropping.
@@ -3114,8 +3331,7 @@ impl AppShell {
             (picked, RailTarget::RunSaved(query)) if picked.starts_with("run-on:") => {
                 self.run_saved_on(&picked["run-on:".len()..], &query, cx)
             }
-            ("connect", RailTarget::ConnectOptions(id)) => self.connect_by_id(&id, cx),
-            ("connect-new-window", RailTarget::ConnectOptions(id)) => {
+            ("connect-new-window", RailTarget::Connection(id)) => {
                 self.connect_in_new_window(&id, cx)
             }
             ("disconnect", RailTarget::Connection(id)) => self.disconnect(&id, cx),
@@ -4663,12 +4879,12 @@ fn tree_row_with_caret(
         .pr(px(6.))
         .flex()
         .items_center()
-        .gap(px(8.))
+        .gap(px(CARET_GAP))
         .when(selected, |row| row.bg(picked_accent().opacity(0.14)))
         .when(!selected, |row| row.hover(|s| s.bg(content(0.05))))
         .child(
             div()
-                .size(px(14.))
+                .size(px(CARET))
                 .flex_shrink_0()
                 .flex()
                 .items_center()
@@ -4726,7 +4942,7 @@ fn note_row(depth: usize, text: &'static str) -> AnyElement {
     div()
         .h(px(26.))
         .flex_shrink_0()
-        .pl(px(6. + INDENT * depth as f32 + 22.))
+        .pl(px(6. + INDENT * depth as f32 + CARET + CARET_GAP))
         .flex()
         .items_center()
         .text_size(px(12.))
@@ -4970,6 +5186,19 @@ impl Render for AppShell {
             // Any click or key counts as use for the idle lock.
             .capture_any_mouse_down(|_, _, _| vault::touch())
             .capture_key_down(|_, _, _| vault::touch())
+            .on_drag_move(
+                cx.listener(|this, event: &DragMoveEvent<DraggedRailEdge>, _, cx| {
+                    let width = (event.event.position.x - event.bounds.left()).as_f32();
+                    this.rail_width = width.clamp(RAIL_MIN_WIDTH, RAIL_MAX_WIDTH);
+                    cx.notify();
+                }),
+            )
+            .on_drop(cx.listener(|this, _: &DraggedRailEdge, _, _| {
+                if let Ok(store) = this.store.lock() {
+                    let _ =
+                        store.save_setting(RAIL_WIDTH_KEY, &this.rail_width.round().to_string());
+                }
+            }))
             .when(!self.rail_collapsed, |root| root.child(rail))
             .child(workspace)
             .children(unlock);

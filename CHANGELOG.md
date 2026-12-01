@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Password fields (the connection dialog, the password asked on connect and
+  the master password) have an eye button that shows or hides what is typed.
+  Copy and cut stay off in them either way.
+- Edit Connection fills in the connection's saved password, as Robo 3T
+  does, so the eye button can show it. It is read from the system's keychain
+  (or the master password's vault, when unlocked); with the vault locked the
+  field stays empty and the saved password is kept.
+- The connections rail can be made wider or narrower by dragging its right
+  edge, between 180 and 480 px; the width is kept between launches.
+- A tab's tooltip shows its full name, and for a collection where it lives:
+  `shop.orders — Local development`. A collection's row in the rail shows
+  its full name too, which a long one cuts.
+- Typing in the rail's tree jumps to a collection, as in Robo 3T: a letter
+  goes to the next collection on screen starting with it (the same letter
+  again goes to the one after), letters typed quickly narrow it down, the
+  arrows move between collections, Enter opens the one marked and Escape
+  lets it go.
+
+### Changed
+
+- The rail's tree is more compact: each level is indented 8 px instead of
+  16, with a narrower caret column, so collections sit about 30 px closer to
+  the left edge.
+- A click on a collection in the rail selects it and a double click opens
+  it, as in Robo 3T. Open in New Tab, in its right-click menu, opens another
+  tab of it.
+- A connection that is not open shows one control at the end of its row,
+  the CONNECT badge, instead of the badge and a … button: the badge's arrow
+  opens the connection's whole menu, now with Connect in New Window.
+
 ### Fixed
 
 - Mongster connects to MongoDB 4.0 and 4.2 servers again. The driver refused

@@ -119,7 +119,8 @@ impl ConnectionDialog {
         dialog.uri.update(cx, |input, cx| input.set_text(uri, cx));
         let name = profile.name.clone();
         dialog.name.update(cx, |input, cx| input.set_text(name, cx));
-        // The saved password is not shown: left empty, it stays as it is.
+        // The saved password comes from the secret store once the dialog is
+        // open (`show_saved_password`); left empty, it stays as it is.
         let username = profile.auth.username.clone();
         let auth_source = profile.auth.auth_source.clone();
         dialog
@@ -162,6 +163,21 @@ impl ConnectionDialog {
         dialog.edit_uri = false;
         dialog.uri.update(cx, |input, _| input.set_read_only(true));
         dialog
+    }
+
+    /// Puts the connection's saved password in its field, as Robo 3T shows
+    /// it, where the eye button can reveal it. Something already typed there
+    /// is kept.
+    pub(crate) fn show_saved_password(
+        &mut self,
+        password: zeroize::Zeroizing<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.password.read(cx).content.is_empty() {
+            let text = password.as_str().to_owned();
+            self.password
+                .update(cx, |input, cx| input.set_text(text, cx));
+        }
     }
 
     /// Reads the form into a profile, or explains what is missing.
