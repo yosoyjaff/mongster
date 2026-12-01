@@ -156,8 +156,6 @@ enum RailTarget {
     RunSaved(super::collection_view::SavedQuery),
     /// One of My Queries' selects.
     QueriesSelect(super::my_queries::Select),
-    /// The ways to open a connection, from its Connect button's arrow.
-    ConnectOptions(String),
     /// A database of a server.
     Database(String, String),
     Collection(String, String, String),
@@ -1775,6 +1773,7 @@ impl AppShell {
         }
         let expanded = self.open_connections.contains(&id) || !query.is_empty();
         let state = self.servers.get(&id).cloned();
+        let not_open = state.is_none() || matches!(state, Some(ServerState::Failed(_)));
         let connected = matches!(state, Some(ServerState::Ready(_)));
         let is_selected = matches!(selected, Some(WorkspaceTab::Connection(tab)) if *tab == id);
 
@@ -1863,44 +1862,46 @@ impl AppShell {
                     }),
                 ))
             })
-            .when(
-                state.is_none() || matches!(state, Some(ServerState::Failed(_))),
-                |row| row.child(self.connect_button(&id, cx)),
-            )
-            .child({
-                // The connection's menu, the same as a right click.
-                let menu_open = matches!(
-                    &self.rail_menu,
-                    Some((_, _, RailTarget::Connection(open))) if *open == id
-                );
-                div()
-                    .id(format!("mongster-connection-menu-{id}"))
-                    .cursor_pointer()
-                    .size(px(20.))
-                    .flex_shrink_0()
-                    .rounded(px(4.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .when(!menu_open, |d| {
-                        d.opacity(0.)
-                            .group_hover("mongster-tree-row", |s| s.opacity(1.))
-                    })
-                    .when(menu_open, |d| d.bg(content(0.12)))
-                    .hover(|s| s.bg(content(0.12)))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.open_rail_menu(
-                                RailTarget::Connection(edit_id.clone()),
-                                event.position,
-                                window,
-                                cx,
-                            );
-                        }),
-                    )
-                    .child(icon("more-horizontal", 14.).text_color(tree_ink(false)))
+            // One control at the row's end: the Connect badge while the
+            // server is not open (its arrow opens the connection's menu),
+            // else the … button with that same menu.
+            .when(not_open, |row| row.child(self.connect_button(&id, cx)))
+            .when(!not_open, |row| {
+                row.child({
+                    // The connection's menu, the same as a right click.
+                    let menu_open = matches!(
+                        &self.rail_menu,
+                        Some((_, _, RailTarget::Connection(open))) if *open == id
+                    );
+                    div()
+                        .id(format!("mongster-connection-menu-{id}"))
+                        .cursor_pointer()
+                        .size(px(20.))
+                        .flex_shrink_0()
+                        .rounded(px(4.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(!menu_open, |d| {
+                            d.opacity(0.)
+                                .group_hover("mongster-tree-row", |s| s.opacity(1.))
+                        })
+                        .when(menu_open, |d| d.bg(content(0.12)))
+                        .hover(|s| s.bg(content(0.12)))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.open_rail_menu(
+                                    RailTarget::Connection(edit_id.clone()),
+                                    event.position,
+                                    window,
+                                    cx,
+                                );
+                            }),
+                        )
+                        .child(icon("more-horizontal", 14.).text_color(tree_ink(false)))
+                })
             })
             .into_any_element(),
         );
@@ -2759,12 +2760,12 @@ impl AppShell {
     }
 
     /// Compass's split button on a connection that is not open: Connect,
-    /// and an arrow for the ways to connect. Shown while the row is hovered
-    /// or its menu is open.
+    /// and an arrow for the connection's menu (Connect in New Window, Edit,
+    /// Remove…). Shown while the row is hovered or its menu is open.
     fn connect_button(&self, id: &str, cx: &mut Context<Self>) -> AnyElement {
         let menu_open = matches!(
             &self.rail_menu,
-            Some((_, _, RailTarget::ConnectOptions(open))) if open == id
+            Some((_, _, RailTarget::Connection(open))) if open == id
         );
         let (connect_id, menu_id) = (id.to_owned(), id.to_owned());
         div()
@@ -2819,7 +2820,7 @@ impl AppShell {
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                             cx.stop_propagation();
                             this.open_rail_menu(
-                                RailTarget::ConnectOptions(menu_id.clone()),
+                                RailTarget::Connection(menu_id.clone()),
                                 event.position,
                                 window,
                                 cx,
@@ -3126,21 +3127,24 @@ impl AppShell {
                     .into()
             }))
             .collect(),
-            RailTarget::ConnectOptions(_) => vec![
-                MenuAction::new("connect", "Connect").icon("plug").into(),
-                MenuAction::new("connect-new-window", "In New Window")
-                    .icon("external-link")
-                    .into(),
-            ],
             RailTarget::Connection(id) => {
                 let state = self.servers.get(id);
                 let connected = matches!(state, Some(ServerState::Ready(_)));
                 let connecting = matches!(state, Some(ServerState::Connecting));
-                vec![
+                let mut items: Vec<MenuItem> = vec![
                     MenuAction::new("connect", if connected { "Reconnect" } else { "Connect" })
                         .icon("refresh-cw")
                         .disabled(connecting)
                         .into(),
+                ];
+                if !connected && !connecting {
+                    items.push(
+                        MenuAction::new("connect-new-window", "Connect in New Window")
+                            .icon("external-link")
+                            .into(),
+                    );
+                }
+                items.extend([
                     // A failed connection leaves the rail the same way.
                     MenuAction::new("disconnect", "Disconnect")
                         .icon("logout-01")
@@ -3159,7 +3163,8 @@ impl AppShell {
                         .icon("trash")
                         .danger()
                         .into(),
-                ]
+                ]);
+                items
             }
             RailTarget::Database(_, database) => {
                 // The server's own databases are not for dropping.
@@ -3309,8 +3314,7 @@ impl AppShell {
             (picked, RailTarget::RunSaved(query)) if picked.starts_with("run-on:") => {
                 self.run_saved_on(&picked["run-on:".len()..], &query, cx)
             }
-            ("connect", RailTarget::ConnectOptions(id)) => self.connect_by_id(&id, cx),
-            ("connect-new-window", RailTarget::ConnectOptions(id)) => {
+            ("connect-new-window", RailTarget::Connection(id)) => {
                 self.connect_in_new_window(&id, cx)
             }
             ("disconnect", RailTarget::Connection(id)) => self.disconnect(&id, cx),

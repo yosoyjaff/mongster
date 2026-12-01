@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A click on a collection in the rail selects it and a double click opens
   it, as in Robo 3T. Open in New Tab, in its right-click menu, opens another
   tab of it.
+- A connection that is not open shows one control at the end of its row,
+  the CONNECT badge, instead of the badge and a … button: the badge's arrow
+  opens the connection's whole menu, now with Connect in New Window.
 
 ### Fixed
 
