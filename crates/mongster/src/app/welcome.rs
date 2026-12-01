@@ -3,9 +3,13 @@
 //! It takes Compass's welcome layout — the app logo beside the title and
 //! the ways into a connection — and paints it with the theme's tokens: a 24px
 //! title, 13px muted copy, solid and hairline buttons. Saved
-//! connections sit underneath as cards, one click from being opened.
+//! connections sit underneath as cards, one click from being opened; a
+//! right-click or the card's … button opens its menu (Edit, Remove…).
 use crate::theme::*;
-use gpui::{AnyElement, Context, FontWeight, Hsla, MouseButton, Role, div, prelude::*, px, rgb};
+use gpui::{
+    AnyElement, Context, FontWeight, Hsla, MouseButton, MouseDownEvent, Role, div, prelude::*, px,
+    rgb,
+};
 
 use super::profiles::ConnectionProfile;
 use super::shell::AppShell;
@@ -124,6 +128,8 @@ fn saved_connections(
                 .gap(px(10.))
                 .children(saved.into_iter().map(|(profile, connected)| {
                     let id = profile.id.clone();
+                    let menu_id = profile.id.clone();
+                    let button_id = profile.id.clone();
                     // Neutral like the rest of the app, unless the connection
                     // has its own colour.
                     let (tile, ink) = match profile.color {
@@ -148,10 +154,17 @@ fn saved_connections(
                         .flex()
                         .items_center()
                         .gap(px(10.))
+                        .group("mongster-welcome-card")
                         .hover(|s| s.bg(content(0.05)).border_color(content(0.14)))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, _, cx| this.open_connection(&id, cx)),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                this.open_connection_menu(&menu_id, event.position, window, cx)
+                            }),
                         )
                         .child(
                             div()
@@ -199,6 +212,35 @@ fn saved_connections(
                                     .bg(Hsla::from(rgb(CONNECTED))),
                             )
                         })
+                        .child(
+                            // The card's menu, shown while the pointer is over it.
+                            div()
+                                .id(format!("mongster-welcome-card-menu-{}", profile.id))
+                                .role(Role::Button)
+                                .aria_label("Connection menu")
+                                .size(px(22.))
+                                .flex_shrink_0()
+                                .rounded_md()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .opacity(0.)
+                                .group_hover("mongster-welcome-card", |s| s.opacity(1.))
+                                .hover(|s| s.bg(content(0.12)))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                        cx.stop_propagation();
+                                        this.open_connection_menu(
+                                            &button_id,
+                                            event.position,
+                                            window,
+                                            cx,
+                                        );
+                                    }),
+                                )
+                                .child(icon("more-horizontal", 14.).text_color(content(0.6))),
+                        )
                 })),
         )
         .into_any_element()

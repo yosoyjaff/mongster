@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Saved connections can be edited and removed from the welcome page: a
+  right-click on a card, or its … button, opens the connection's menu
+  (Connect, Edit Connection…, Remove Connection…), the same one as in the
+  rail. With the rail listing only open connections, the welcome page was
+  the only place a closed one showed, and it could only be opened.
+
 ## [0.1.0] - 2026-11-30
 
 ### Removed
