@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use super::bson_view;
-use super::collection_view::{CollectionPage, CollectionView};
+use super::collection_view::{CollectionPage, CollectionView, Retargeted};
 use super::connection_dialog::{ConnectionDialog, ConnectionDialogEvent};
 use super::database_dialog::{DatabaseDialog, DatabaseEvent, NameKind};
 use super::import;
@@ -774,14 +774,19 @@ impl AppShell {
     }
 
     /// As in Robo 3T, a click on a collection's row selects it (the
-    /// keyboard's place in the tree) and a double click opens its tab, or
-    /// goes to the one open. Open in New Tab, in its menu, opens another.
+    /// keyboard's place in the tree) and a double click opens a tab of it,
+    /// another one when it is open already, as Open in New Tab does.
     fn click_collection(&mut self, tab: &WorkspaceTab, clicks: usize, cx: &mut Context<Self>) {
         if let WorkspaceTab::Collection(profile, database, collection, _) = tab {
             self.rail_cursor = Some((profile.clone(), database.clone(), collection.clone()));
-        }
-        if clicks >= 2 {
-            self.open_tab(tab.clone(), cx);
+            if clicks == 2 {
+                self.open_collection_copy(
+                    profile.clone(),
+                    database.clone(),
+                    collection.clone(),
+                    cx,
+                );
+            }
         }
         cx.notify();
     }
@@ -795,24 +800,72 @@ impl AppShell {
         collection: String,
         cx: &mut Context<Self>,
     ) {
-        let copy = self
-            .panes
+        let copy = self.next_copy(&profile, &database, &collection);
+        self.open_tab(
+            WorkspaceTab::Collection(profile, database, collection, copy),
+            cx,
+        );
+    }
+
+    /// The number a new tab of a collection takes: after the copies open.
+    fn next_copy(&self, profile: &str, database: &str, collection: &str) -> u32 {
+        self.panes
             .iter()
             .flat_map(|pane| &pane.tabs)
             .filter_map(|tab| match tab {
                 WorkspaceTab::Collection(p, d, c, n)
-                    if *p == profile && *d == database && *c == collection =>
+                    if p == profile && d == database && c == collection =>
                 {
                     Some(n + 1)
                 }
                 _ => None,
             })
             .max()
-            .unwrap_or(0);
-        self.open_tab(
-            WorkspaceTab::Collection(profile, database, collection, copy),
-            cx,
+            .unwrap_or(0)
+    }
+
+    /// A collection tab whose query ran on another collection becomes that
+    /// collection's tab, numbered after the copies of it open, in the same
+    /// place. Its view goes along, so the query and results stay.
+    fn retarget_tab(
+        &mut self,
+        view: &Entity<CollectionView>,
+        collection: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(key) = self
+            .views
+            .iter()
+            .find(|(_, open)| *open == view)
+            .map(|(key, _)| key.clone())
+        else {
+            return;
+        };
+        let (pane_id, profile, database, old, copy) = key.clone();
+        let Some(pane) = self.pane_index(pane_id) else {
+            return;
+        };
+        let old_tab = WorkspaceTab::Collection(profile.clone(), database.clone(), old, copy);
+        let Some(position) = self.panes[pane].tabs.iter().position(|tab| *tab == old_tab) else {
+            return;
+        };
+        let next = self.next_copy(&profile, &database, collection);
+        let Some(view) = self.views.remove(&key) else {
+            return;
+        };
+        self.views.insert(
+            (
+                pane_id,
+                profile.clone(),
+                database.clone(),
+                collection.to_owned(),
+                next,
+            ),
+            view,
         );
+        self.panes[pane].tabs[position] =
+            WorkspaceTab::Collection(profile, database, collection.to_owned(), next);
+        cx.notify();
     }
 
     fn close_tab(&mut self, pane: usize, index: usize, cx: &mut Context<Self>) {
@@ -2962,7 +3015,8 @@ impl AppShell {
 
     /// Keys in the rail's tree, as Robo 3T's: a letter moves to the next
     /// collection on screen whose name starts with it, letters typed in
-    /// quick succession narrow that down, the arrows move between
+    /// quick succession narrow that down (or reach the closest name when
+    /// none starts with all of them), the arrows move between
     /// collections, Enter opens the one the keyboard is on and Escape lets
     /// it go.
     fn rail_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -2993,9 +3047,9 @@ impl AppShell {
             }
             .cloned(),
             "enter" => {
+                // Enter opens a tab, as a double click does.
                 if let Some((profile, database, collection)) = self.rail_cursor.clone() {
-                    let tab = WorkspaceTab::Collection(profile, database, collection, 0);
-                    self.open_tab(tab, cx);
+                    self.open_collection_copy(profile, database, collection, cx);
                     cx.stop_propagation();
                 }
                 return;
@@ -3033,12 +3087,24 @@ impl AppShell {
                 } else {
                     (buffer.clone(), at.unwrap_or(0))
                 };
-                let starts = |key: &CollectionKey| key.2.to_lowercase().starts_with(&prefix);
-                visible
-                    .iter()
-                    .skip(from)
-                    .chain(visible.iter().take(from))
-                    .find(|key| starts(key))
+                // From the keyboard's place on, wrapping round: the first
+                // name starting with what was typed, else the closest one,
+                // the name sharing the longest start with it.
+                let ordered = || visible.iter().skip(from).chain(visible.iter().take(from));
+                ordered()
+                    .find(|key| key.2.to_lowercase().starts_with(&prefix))
+                    .or_else(|| {
+                        let shared = |key: &CollectionKey| {
+                            key.2
+                                .to_lowercase()
+                                .chars()
+                                .zip(prefix.chars())
+                                .take_while(|(a, b)| a == b)
+                                .count()
+                        };
+                        let best = ordered().map(shared).max().filter(|&n| n > 0)?;
+                        ordered().find(|key| shared(key) == best)
+                    })
                     .cloned()
             }
         };
@@ -4383,6 +4449,10 @@ impl AppShell {
         let client = self.clients.get(profile).cloned()?;
         let (database, collection) = (database.to_owned(), collection.to_owned());
         let view = cx.new(|cx| CollectionView::new(client, database, collection, cx));
+        cx.subscribe(&view, |this, view, event: &Retargeted, cx| {
+            this.retarget_tab(&view, &event.collection, cx)
+        })
+        .detach();
         self.views.insert(key, view.clone());
         Some(view)
     }

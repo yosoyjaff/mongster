@@ -54,6 +54,12 @@ pub(crate) fn is_single_query(text: &str) -> bool {
     if !READS.iter().any(|read| text.contains(read)) {
         return false;
     }
+    // The views run on one collection of the tab's database; a line naming
+    // none they can read (`db.getSiblingDB('x').c.find()`) runs as a script,
+    // which goes where it says.
+    if super::bson_view::shell_collection(text).is_none() {
+        return false;
+    }
     // A `;` outside strings and comments means another statement follows.
     let mut chars = text.chars().peekable();
     let mut quote: Option<char> = None;
@@ -1193,6 +1199,9 @@ mod tests {
             let _ = is_single_query(text);
         }
         assert!(is_single_query("db.a.find({})\n;"));
+        assert!(is_single_query("db.getCollection('a').find({})"));
+        assert!(!is_single_query("db.getSiblingDB('x').a.find({})"));
+        assert!(!is_single_query("db.getCollection(name).find({})"));
     }
 
     /// Every operation and the server's errors, against a real server.

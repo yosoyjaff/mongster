@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Settings → About shows the project's repository, which opens in the
+  browser on click, instead of the data folder.
+
+### Fixed
+
+- A database's collections are listed by name, as in Robo 3T, whatever
+  their case (sorted by Mongster, not the server); they came in the order
+  the server returned them.
+- Typing in the rail goes to the closest collection when none starts with
+  all the letters typed: `usr` reaches `user` instead of staying put.
+- A double click on a collection that is open already opens it in a new
+  tab, as Robo 3T does; it used to bring the open tab forward. Enter on a
+  collection in the rail does the same.
+- A query typed for another collection (`db.getCollection('other')…`,
+  `db.other…`) runs on that collection, and its tab takes the new name, as
+  in Robo 3T; it kept querying the collection the tab was opened on.
+- A query on another database (`db.getSiblingDB('other').users.find()`)
+  runs as a script, on that database; it ran on the tab's collection.
+
 ## [0.1.2] - 2026-12-01
 
 ### Added
