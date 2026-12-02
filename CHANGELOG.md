@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Settings → About shows the project's repository, which opens in the
+  browser on click, instead of the data folder.
+
 ### Fixed
 
 - A database's collections are listed by name, as in Robo 3T, whatever

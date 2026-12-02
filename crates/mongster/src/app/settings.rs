@@ -602,7 +602,6 @@ pub(crate) fn about(update: AnyElement) -> AnyElement {
         },
         std::env::consts::ARCH
     );
-    let data = super::store::data_dir().display().to_string();
     let fact = |first: bool, label: &'static str, value: String| {
         div()
             .flex()
@@ -680,7 +679,17 @@ pub(crate) fn about(update: AnyElement) -> AnyElement {
                             .child(fact(true, "Version", env!("CARGO_PKG_VERSION").to_owned()))
                             .child(fact(false, "Platform", platform))
                             .child(fact(false, "License", env!("CARGO_PKG_LICENSE").to_owned()))
-                            .child(fact(false, "Data folder", data))
+                            .child(
+                                div()
+                                    .id("mongster-about-repository")
+                                    .cursor_pointer()
+                                    .on_click(|_, _, cx| cx.open_url(env!("CARGO_PKG_REPOSITORY")))
+                                    .child(fact(
+                                        false,
+                                        "Repository",
+                                        env!("CARGO_PKG_REPOSITORY").to_owned(),
+                                    )),
+                            )
                             .child(update),
                     ),
             ),
