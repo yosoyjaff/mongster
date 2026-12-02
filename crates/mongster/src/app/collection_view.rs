@@ -17,9 +17,10 @@
 use crate::input::{AlternateSubmitted, Input, Submitted};
 use crate::theme::*;
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, Entity, FontWeight, HighlightStyle, Hsla, MouseButton,
-    MouseDownEvent, MouseMoveEvent, Pixels, Point, Render, Role, SharedString, StyledText,
-    Subscription, UniformListScrollHandle, Window, div, prelude::*, px, rgb, uniform_list,
+    AnyElement, App, ClipboardItem, Context, Entity, EventEmitter, FontWeight, HighlightStyle,
+    Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Render, Role, SharedString,
+    StyledText, Subscription, UniformListScrollHandle, Window, div, prelude::*, px, rgb,
+    uniform_list,
 };
 use gpui::{FocusHandle, Focusable, KeyBinding, ScrollHandle, ScrollStrategy, actions};
 use mongodb::bson::{Bson, Document};
@@ -154,6 +155,14 @@ pub(crate) enum CollectionPage {
     Schema,
     Validation,
 }
+
+/// The shell line ran on another collection than the view's: the view
+/// now shows `collection`, and its tab follows it.
+pub(crate) struct Retargeted {
+    pub collection: String,
+}
+
+impl EventEmitter<Retargeted> for CollectionView {}
 
 pub(crate) struct CollectionView {
     /// The page on screen, and the others once opened.
@@ -1366,6 +1375,7 @@ impl CollectionView {
         if self.is_script(cx) {
             return;
         }
+        self.follow_shell_collection(cx);
         self.script_output = None;
         let operation = match self.operation(cx) {
             Ok(operation) => operation,
@@ -1439,6 +1449,32 @@ impl CollectionView {
         )
         .replace(['\n', '\r'], " ");
         self.run(operation, skip, limit, described, cx);
+    }
+
+    /// As in Robo 3T, the shell line decides where it runs: when it names
+    /// another collection than the view's, the view moves to that one and
+    /// leaves the old collection's pages and statistics behind.
+    fn follow_shell_collection(&mut self, cx: &mut Context<Self>) {
+        if self.settings.query != Style::Classic {
+            return;
+        }
+        let Some(collection) = bson_view::shell_collection(&self.shell.read(cx).content) else {
+            return;
+        };
+        if collection == self.collection {
+            return;
+        }
+        self.collection = collection.clone();
+        self.sort = None;
+        self.selected = None;
+        self.expanded.clear();
+        self.tab_page = CollectionPage::Documents;
+        self.aggregations = None;
+        self.schema = None;
+        self.validation = None;
+        self.stats = None;
+        self.refresh_stats(cx);
+        cx.emit(Retargeted { collection });
     }
 
     /// Sends `operation` to the server and shows the page it returns.

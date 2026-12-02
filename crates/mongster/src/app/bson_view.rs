@@ -43,6 +43,51 @@ pub(crate) fn default_shell_query(collection: &str) -> String {
     )
 }
 
+/// The collection a shell line runs on: `db.getCollection('name')`,
+/// `db['name']` or `db.name`, before the call on it. None for a bare
+/// filter or pipeline, or a line that names no collection.
+pub(crate) fn shell_collection(text: &str) -> Option<String> {
+    let text = strip_comments(text);
+    let rest = text.trim().strip_prefix("db")?.trim_start();
+    // A quoted name, as `getCollection(` and `db[` take it.
+    let quoted = |rest: &str, close: char| -> Option<String> {
+        let mut chars = rest.trim_start().chars();
+        let quote = chars.next().filter(|c| matches!(c, '\'' | '"' | '`'))?;
+        let mut name = String::new();
+        loop {
+            match chars.next()? {
+                '\\' => name.push(chars.next()?),
+                c if c == quote => break,
+                c => name.push(c),
+            }
+        }
+        chars
+            .as_str()
+            .trim_start()
+            .starts_with(close)
+            .then_some(name)
+    };
+    let name = if let Some(rest) = rest.strip_prefix('[') {
+        quoted(rest, ']')?
+    } else {
+        let rest = rest.strip_prefix('.')?.trim_start();
+        if let Some(call) = rest.strip_prefix("getCollection") {
+            quoted(call.trim_start().strip_prefix('(')?, ')')?
+        } else {
+            let end = rest
+                .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
+                .unwrap_or(rest.len());
+            // `db.name.find(…)`: a name followed by `(` is one of db's
+            // own methods.
+            rest[end..]
+                .trim_start()
+                .starts_with('.')
+                .then(|| rest[..end].to_owned())?
+        }
+    };
+    (!name.is_empty()).then_some(name)
+}
+
 /// Reads Mongster's shell line, the way the shell would run it against the
 /// open collection:
 ///
@@ -1468,6 +1513,35 @@ mod tests {
         assert!(line("address.city").starts_with("\"city\""));
         assert!(positions.contains_key("items"));
         assert!(!positions.contains_key("items.sku"));
+    }
+
+    #[test]
+    fn reads_the_collection_a_shell_line_names() {
+        let name = |text: &str| shell_collection(text);
+        assert_eq!(
+            name("db.getCollection('orders').find({})").as_deref(),
+            Some("orders")
+        );
+        assert_eq!(
+            name(" db . getCollection ( \"a.b\" ).find()").as_deref(),
+            Some("a.b")
+        );
+        assert_eq!(
+            name("db.getCollection('it\\'s').find()").as_deref(),
+            Some("it's")
+        );
+        assert_eq!(name("db['users'].find()").as_deref(), Some("users"));
+        assert_eq!(name("db.users.find({ a: 1 })").as_deref(), Some("users"));
+        assert_eq!(
+            name("// last week\ndb.logs.count()").as_deref(),
+            Some("logs")
+        );
+        assert_eq!(name("{ a: 1 }"), None);
+        assert_eq!(name("[]"), None);
+        assert_eq!(name("db.getCollection('').find()"), None);
+        assert_eq!(name("db.getCollection('x"), None);
+        assert_eq!(name("db.runCommand({ ping: 1 })"), None);
+        assert_eq!(name("dbx.find()"), None);
     }
 
     #[test]
